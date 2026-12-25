@@ -20,6 +20,7 @@ import { openSandboxed } from "../lib/project";
 import { download } from "../pages/Templates";
 import { ACCEPT, MAX_FILES, readAttachment, type Attachment } from "../lib/files";
 import { PROVIDERS, findModel, type Model } from "../lib/models";
+import { hasProviderAccess } from "../lib/proxy";
 import {
   chatsStore,
   customModelsStore,
@@ -78,7 +79,7 @@ const isFastModel = (m: Model) =>
 
 function pickTierModel(tier: "fast" | "smart", keys: Record<string, string>, custom: Model[]) {
   const list = tier === "fast" ? FAST_CANDIDATES : SMART_CANDIDATES;
-  const match = list.find((id) => keys[id.split("/")[0]]) ?? list[0];
+  const match = list.find((id) => hasProviderAccess(id.split("/")[0], keys)) ?? list[0];
   return findModel(match, custom).id;
 }
 
@@ -172,7 +173,7 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
 
   const compress = async () => {
     setNotice("");
-    if (!keys[provider.id]) return onOpenModel(model.id);
+    if (!hasProviderAccess(provider.id, keys)) return onOpenModel(model.id);
     const stop = overBudget(inputCost(model, context));
     if (stop) return setNotice(stop);
     const problem = await compressChat(chatId!, model);
@@ -183,7 +184,7 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
     const text = expandCommand(input.trim());
     if ((!text && !files.length) || busy) return;
     setNotice("");
-    if (!keys[provider.id]) {
+    if (!hasProviderAccess(provider.id, keys)) {
       setNotice(`Add your ${provider.name} API key to continue.`);
       onOpenModel(model.id);
       return;

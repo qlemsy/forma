@@ -5,6 +5,7 @@ import { reduceApiEvent } from "./chatJobs";
 import { callWithFallback } from "./fallback";
 import type { Attachment } from "./files";
 import { PROVIDERS, type Model } from "./models";
+import { hasProviderAccess } from "./proxy";
 import { chatsStore, keysStore, recordUsage, type ChatMsg } from "./store";
 import { requestTokens, toUsage } from "./usage";
 
@@ -170,8 +171,8 @@ export function codeHistory(messages: ChatMsg[]) {
 export async function generateCode(chatId: string, prompt: string, files: Attachment[], model: Model) {
   const chat = chatsStore.get().find((c) => c.id === chatId);
   const provider = PROVIDERS[model.provider];
-  const key = keysStore.get()[provider.id];
-  if (!chat?.project || !key || jobs[chatId]?.running) return;
+  const hasAccess = hasProviderAccess(provider.id, keysStore.get());
+  if (!chat?.project || !hasAccess || jobs[chatId]?.running) return;
   const project = chat.project.kind === "3D model" ? { ...chat.project, kind: "Game" as const } : chat.project;
   const user: ChatMsg = { role: "user", content: prompt, ts: Date.now(), files: files.length ? files : undefined };
   const abort = new AbortController();

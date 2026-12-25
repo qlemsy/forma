@@ -1,5 +1,6 @@
 import { friendlyError } from "./aiService";
 import { PROVIDERS } from "./models";
+import { CHAT_API_URL } from "./proxy";
 
 export interface KeyCheck {
   ok: boolean;
@@ -45,14 +46,13 @@ async function run(id: string, key: string): Promise<KeyCheck> {
   }
   const p = PROVIDERS[id];
   if (p.kind === "gemini") {
-    const names: string[] = [];
-    let page = "";
-    do {
-      const { data } = await get(p.name, `${p.baseUrl}/models?pageSize=1000${page && `&pageToken=${page}`}`, { "x-goog-api-key": key });
-      for (const m of data.models ?? []) if (m.supportedGenerationMethods?.includes("generateContent")) names.push(m.name.replace("models/", ""));
-      page = data.nextPageToken ?? "";
-    } while (page);
-    return found(names);
+    const healthUrl = CHAT_API_URL.replace(/\/chat$/, "/health");
+    const { data } = await get("Backend proxy", healthUrl, {});
+    if (!data.gemini) {
+      return { ok: false, message: "Backend proxy is running, but GEMINI_API_KEY is missing in server .env.", models: [] };
+    }
+    const models = Array.isArray(data.models) ? (data.models as string[]) : [];
+    return { ok: true, message: `Proxy connected (/api/chat). ${models.length} Gemini models allowed. Key stays on server.`, models };
   }
   if (p.kind === "anthropic") {
     const { data } = await get(p.name, `${p.baseUrl}/models?limit=1000`, { "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" });

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CircleCheck, CircleX, LoaderCircle, Plus } from "lucide-react";
 import { testKey, type KeyCheck } from "../lib/keys";
 import { allModels, customModel, PROVIDERS } from "../lib/models";
+import { isProxiedProvider } from "../lib/proxy";
 import { customModelsStore, settingsStore, useStore } from "../lib/store";
 
 export function KeyTest({ providerId, value }: { providerId: string; value: string }) {
@@ -39,11 +40,11 @@ export function KeyTest({ providerId, value }: { providerId: string; value: stri
     <div className="mt-2">
       <button
         onClick={run}
-        disabled={!value.trim() || busy}
+        disabled={(!isProxiedProvider(providerId) && !value.trim()) || busy}
         className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-xs transition enabled:hover:border-accent disabled:opacity-40"
       >
         {busy && <LoaderCircle size={13} className="animate-spin" />}
-        {busy ? "Testing..." : "Test key"}
+        {busy ? "Testing..." : isProxiedProvider(providerId) ? "Test proxy" : "Test key"}
       </button>
       {result && (
         <div className="anim-fade mt-2 text-xs">

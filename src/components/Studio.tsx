@@ -16,6 +16,7 @@ import { Workspace } from "./Workspace";
 import { codeHistory, generate3D, generateCode, MESH_MODELS, useJob, type MeshModel } from "../lib/aiService";
 import { ACCEPT, MAX_FILES, readAttachment, type Attachment } from "../lib/files";
 import { findModel, PROVIDERS } from "../lib/models";
+import { hasProviderAccess } from "../lib/proxy";
 import { versions } from "../lib/project";
 import { chatsStore, customModelsStore, dayLeft, keysStore, modelUsageStore, settingsStore, useStore, type Project } from "../lib/store";
 
@@ -154,7 +155,7 @@ export function Studio({ chatId, onOpenModel }: { chatId: string; onOpenModel: (
       if (files.length && !image) return setNotice("For a 3D asset attach an image, or remove the file.");
       generate3D(chatId, text || image!.name, mesh, image && `data:${image.mime};base64,${image.data}`);
     } else {
-      if (!keys[provider.id]) {
+      if (!hasProviderAccess(provider.id, keys)) {
         setNotice(`Add your ${provider.name} API key to continue.`);
         return onOpenModel(model.id);
       }
