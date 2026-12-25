@@ -94,7 +94,19 @@ function DownloadZipButton({ html }: { html: string }) {
   );
 }
 
-export function CodeBlock({ code, lang, name, onPreview }: { code: string; lang: string; name?: string; onPreview?: (html: string) => void }) {
+export function CodeBlock({
+  code,
+  lang,
+  name,
+  onPreview,
+  live,
+}: {
+  code: string;
+  lang: string;
+  name?: string;
+  onPreview?: (html: string) => void;
+  live?: boolean;
+}) {
   const [ran, setRan] = useState<{ code: string; n: number } | null>(null);
   const isHtml = /^(html|xml)$/i.test(lang);
   const canDownload = /^html$/i.test(lang);
@@ -103,8 +115,8 @@ export function CodeBlock({ code, lang, name, onPreview }: { code: string; lang:
       <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
         <span className="min-w-0 truncate font-mono text-xs text-mute">{name || lang || "text"}</span>
         <div className="flex items-center gap-1">
-          {canDownload && <DownloadZipButton html={code} />}
-          {canRun(lang) && (
+          {canDownload && !live && <DownloadZipButton html={code} />}
+          {canRun(lang) && !live && (
             <button
               onClick={() => setRan((r) => ({ code, n: (r?.n ?? 0) + 1 }))}
               className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-accent transition hover:bg-line"
@@ -112,7 +124,7 @@ export function CodeBlock({ code, lang, name, onPreview }: { code: string; lang:
               <Play size={12} fill="currentColor" /> Run
             </button>
           )}
-          {isHtml && onPreview && (
+          {isHtml && onPreview && !live && (
             <button
               onClick={() => onPreview(code)}
               className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-accent transition hover:bg-line"
@@ -125,6 +137,7 @@ export function CodeBlock({ code, lang, name, onPreview }: { code: string; lang:
       </div>
       <pre className="overflow-x-auto p-3 font-mono text-[13px] leading-relaxed">
         <code className="hljs" dangerouslySetInnerHTML={{ __html: highlight(code, lang.toLowerCase()) }} />
+        {live && <span aria-hidden className="stream-caret" />}
       </pre>
       {ran && <RunOutput key={ran.n} code={ran.code} onClose={() => setRan(null)} />}
     </div>
@@ -162,32 +175,49 @@ function inline(s: string, k: string): ReactNode[] {
   return out;
 }
 
-function blocks(text: string, k: string): ReactNode[] {
+function blocks(text: string, k: string, caret = false): ReactNode[] {
   const nodes: ReactNode[] = [];
   const lines = text.split("\n");
   let para: string[] = [];
   let list: { ordered: boolean; items: string[] } | null = null;
+  let lastKind: "para" | "list" | "heading" | null = null;
   let n = 0;
-  const flushPara = () => {
-    if (para.length) nodes.push(<p key={`${k}p${n++}`} className="my-2 leading-relaxed">{inline(para.join(" "), `${k}i${n}`)}</p>);
+  const cursor = caret ? <span aria-hidden className="stream-caret" /> : null;
+  const flushPara = (withCaret = false) => {
+    if (para.length) {
+      nodes.push(
+        <p key={`${k}p${n++}`} className="my-2 leading-relaxed">
+          {inline(para.join(" "), `${k}i${n}`)}
+          {withCaret && cursor}
+        </p>,
+      );
+      lastKind = "para";
+    }
     para = [];
   };
-  const flushList = () => {
+  const flushList = (withCaret = false) => {
     if (!list) return;
     const Tag = list.ordered ? "ol" : "ul";
+    const items = list.items;
     nodes.push(
       <Tag key={`${k}l${n++}`} className={`my-2 space-y-1 pl-5 ${list.ordered ? "list-decimal" : "list-disc"}`}>
-        {list.items.map((it, i) => (
-          <li key={i}>{inline(it, `${k}li${n}${i}`)}</li>
+        {items.map((it, i) => (
+          <li key={i}>
+            {inline(it, `${k}li${n}${i}`)}
+            {withCaret && i === items.length - 1 && cursor}
+          </li>
         ))}
       </Tag>,
     );
+    lastKind = "list";
     list = null;
   };
-  for (const line of lines) {
+  for (let idx = 0; idx < lines.length; idx++) {
+    const line = lines[idx];
     const h = /^(#{1,3})\s+(.*)$/.exec(line);
     const ul = /^\s*[-*]\s+(.*)$/.exec(line);
     const ol = /^\s*\d+\.\s+(.*)$/.exec(line);
+    const isLast = idx === lines.length - 1;
     if (h) {
       flushPara();
       flushList();
@@ -195,8 +225,10 @@ function blocks(text: string, k: string): ReactNode[] {
       nodes.push(
         <div key={`${k}h${n++}`} className={`mb-1 mt-4 font-semibold ${size}`}>
           {inline(h[2], `${k}hi${n}`)}
+          {caret && isLast && cursor}
         </div>,
       );
+      lastKind = "heading";
     } else if (ul || ol) {
       flushPara();
       const ordered = !!ol;
@@ -211,21 +243,23 @@ function blocks(text: string, k: string): ReactNode[] {
       para.push(line);
     }
   }
-  flushPara();
-  flushList();
+  if (para.length) flushPara(caret);
+  else if (list) flushList(caret);
+  else if (caret && lastKind !== "heading") nodes.push(<span key={`${k}c`} aria-hidden className="stream-caret" />);
   return nodes;
 }
 
-export function Markdown({ text, onPreview }: { text: string; onPreview?: (html: string) => void }) {
+export function Markdown({ text, onPreview, live }: { text: string; onPreview?: (html: string) => void; live?: boolean }) {
   const parts = text.split(/```/);
   return (
     <div className="text-[15px]">
       {parts.map((part, i) => {
-        if (i % 2 === 0) return <div key={i}>{blocks(part, `b${i}`)}</div>;
+        const isLast = i === parts.length - 1;
+        if (i % 2 === 0) return <div key={i}>{blocks(part, `b${i}`, Boolean(live && isLast))}</div>;
         const nl = part.indexOf("\n");
         const [lang] = (nl === -1 ? "" : part.slice(0, nl)).trim().split(/[\s:]+/);
         const code = (nl === -1 ? part : part.slice(nl + 1)).replace(/\n$/, "");
-        return <CodeBlock key={i} code={code} lang={lang} onPreview={onPreview} />;
+        return <CodeBlock key={i} code={code} lang={lang} onPreview={onPreview} live={Boolean(live && isLast)} />;
       })}
     </div>
   );

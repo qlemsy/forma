@@ -84,6 +84,7 @@ export function reduceApiEvent(prev: ActivityState, e: ApiEvent): { next: Activi
       firstTextMs: prev.firstTextMs ?? nowMs,
     };
     if (e.firstText) {
+      console.debug(`[forma] TTFT ${Math.round(nowMs)}ms · ${prev.provider} · ${prev.model}`);
       next = pushEvent(next, { kind: "ok", label: `First token received (${(nowMs / 1000).toFixed(2)}s)` });
     }
     return { next, immediate: e.firstText };
@@ -271,7 +272,7 @@ export async function compressChat(chatId: string, model: Model): Promise<string
   const chat = chatsStore.get().find((c) => c.id === chatId);
   const skip = chat && cutPoint(chat);
   if (!chat || skip === null || skip === undefined || jobs[chatId]) return;
-  const old = contextOf({ ...chat, messages: chat.messages.slice(0, skip) });
+  const old = contextOf({ ...chat, messages: chat.messages.slice(0, skip) }, undefined, true);
   const files = new Map<string, CodeFile>();
   const transcript = old
     .map((m) => {

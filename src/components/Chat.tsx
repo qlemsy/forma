@@ -3,9 +3,11 @@ import { ImportButton } from "./ImportDialog";
 import { useSlash } from "./SlashMenu";
 import { expandCommand, titleFor } from "../lib/commands";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Download, ExternalLink, FileText, Paperclip, ShieldCheck, Square, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Brain, Download, ExternalLink, FileText, Paperclip, ShieldCheck, Square, X, Zap } from "lucide-react";
 import { DeliveryToggle, FileChips } from "./Composer";
 import { ContextPill, SpendPill } from "./Spend";
+import { VoiceButton } from "./VoiceButton";
+import { CopyButton } from "../lib/markdown";
 import { clearHistory, compressChat, cutPoint, replyTo, restoreHistory, useChatJob } from "../lib/chatJobs";
 import { contextOf, count, inputCost, overBudget, requestTokens, usageLabel, usd, est } from "../lib/usage";
 import { Status, WorkedBadge } from "./Status";
@@ -17,7 +19,7 @@ import { Reply } from "./Reply";
 import { openSandboxed } from "../lib/project";
 import { download } from "../pages/Templates";
 import { ACCEPT, MAX_FILES, readAttachment, type Attachment } from "../lib/files";
-import { PROVIDERS, findModel } from "../lib/models";
+import { PROVIDERS, findModel, type Model } from "../lib/models";
 import {
   chatsStore,
   customModelsStore,
@@ -41,6 +43,45 @@ interface Props {
   onPrivacy: () => void;
 }
 
+const FAST_CANDIDATES = [
+  "groq/openai/gpt-oss-20b",
+  "groq/openai/gpt-oss-120b",
+  "google/gemini-3.5-flash-lite",
+  "google/gemini-3.1-flash-lite",
+  "google/gemini-3.6-flash",
+  "google/gemini-3.8-flash",
+  "anthropic/claude-haiku-5-5",
+  "openai/gpt-6-luna",
+  "openai/gpt-6.1-terra",
+  "deepseek/deepseek-flash",
+  "mistral/mistral-5-nano",
+  "openrouter/nvidia/nemotron-3.5-lightning:free",
+];
+
+const SMART_CANDIDATES = [
+  "anthropic/claude-opus-5-6",
+  "anthropic/claude-sonnet-5-6",
+  "openai/gpt-6.3-astra",
+  "openai/gpt-6.2-sol",
+  "google/gemini-4-carbon",
+  "google/gemini-4-hydrogen",
+  "google/gemini-helium",
+  "deepseek/deepseek-v4-pro",
+  "xai/grok-4.7",
+  "mistral/mistral-large-latest",
+  "groq/openai/gpt-oss-120b",
+  "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
+];
+
+const isFastModel = (m: Model) =>
+  FAST_CANDIDATES.includes(m.id) || /(?:flash|lite|mini|nano|haiku|luna|20b|8b|fast|lightning)/i.test(m.api + " " + m.tags.join(" "));
+
+function pickTierModel(tier: "fast" | "smart", keys: Record<string, string>, custom: Model[]) {
+  const list = tier === "fast" ? FAST_CANDIDATES : SMART_CANDIDATES;
+  const match = list.find((id) => keys[id.split("/")[0]]) ?? list[0];
+  return findModel(match, custom).id;
+}
+
 export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavigate, onPrivacy }: Props) {
   const chats = useStore(chatsStore);
   const keys = useStore(keysStore);
@@ -51,6 +92,10 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
   const picker = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState("");
   const [preview, setPreview] = useState<string | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
+  const [awayFromBottom, setAwayFromBottom] = useState(false);
+  const voiceBaseRef = useRef<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
 
@@ -61,9 +106,26 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
   const provider = PROVIDERS[model.provider];
   const job = useChatJob(chatId);
   const busy = !!job;
-  const context = useMemo(() => (chat ? requestTokens(contextOf(chat)) : 0), [chat]);
+  const context = useMemo(() => (chat ? requestTokens(contextOf(chat)) : 0), [chat, settings.contextWindow]);
   const skip = chat?.skip ?? 0;
   const slash = useSlash(input, setInput);
+  const fastActive = isFastModel(model);
+
+  const onMessagesScroll = () => {
+    const el = scroller.current;
+    if (!el) return;
+    const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const near = dist < 120;
+    stickRef.current = near;
+    setAwayFromBottom(!near);
+  };
+
+  const scrollToBottom = (smooth = false) => {
+    stickRef.current = true;
+    setAwayFromBottom(false);
+    const el = scroller.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+  };
 
   useEffect(() => {
     if (seed) {
@@ -74,11 +136,11 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
   }, [seed, onSeedUsed]);
 
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    if (stickRef.current) scrollToBottom(true);
   }, [messages.length, busy]);
 
   useEffect(() => {
-    if (job?.text) bottom.current?.scrollIntoView({ block: "end" });
+    if (job?.text && stickRef.current) scrollToBottom(false);
   }, [job?.text]);
 
   useEffect(() => {
@@ -91,6 +153,8 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
   useEffect(() => {
     setPreview(null);
     setNotice("");
+    stickRef.current = true;
+    setAwayFromBottom(false);
   }, [chatId]);
 
   async function addFiles(list: File[]) {
@@ -144,6 +208,9 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
     }
     setInput("");
     setFiles([]);
+    voiceBaseRef.current = null;
+    stickRef.current = true;
+    setAwayFromBottom(false);
     replyTo(id, model);
   }
 
@@ -166,7 +233,10 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
           onFocus={warmUp}
           value={input}
           rows={2}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            voiceBaseRef.current = null;
+            setInput(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (slash.onKeyDown(e)) return;
             if (e.key === "Enter" && !e.shiftKey) {
@@ -175,7 +245,7 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
             }
           }}
           placeholder="Ask a question or describe what to build. Type / for commands"
-          className="block w-full resize-none bg-transparent px-4 pt-3.5 text-[15px] outline-none placeholder:text-mute"
+          className="block w-full resize-none bg-transparent px-4 pt-3.5 text-base outline-none placeholder:text-mute"
         />
         <div className="flex items-center justify-between px-2 pb-2 pt-1">
           <div className="flex min-w-0 items-center gap-1">
@@ -194,7 +264,41 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
               <Paperclip size={16} />
             </button>
             <ImportButton onAdd={(a) => (files.length < MAX_FILES ? setFiles((p) => [...p, a]) : setNotice(`You can attach up to ${MAX_FILES} files`))} />
+            <VoiceButton
+              disabled={busy}
+              onText={(transcript, isFinal) => {
+                const base = voiceBaseRef.current ?? input;
+                if (voiceBaseRef.current === null) voiceBaseRef.current = base;
+                const sep = base && !/\s$/.test(base) ? " " : "";
+                setInput(`${base}${sep}${transcript}`);
+                if (isFinal) voiceBaseRef.current = null;
+              }}
+            />
             <ModelPill onOpenModel={onOpenModel} />
+            <div className="hidden items-center rounded-lg border border-line bg-bg/60 p-0.5 sm:flex" role="group" aria-label="Speed vs depth">
+              <button
+                type="button"
+                aria-pressed={fastActive}
+                onClick={() => settingsStore.set((s) => ({ ...s, model: pickTierModel("fast", keys, custom) }))}
+                title="Fast model for quick replies"
+                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] transition ${
+                  fastActive ? "bg-accent/20 text-accent" : "text-mute hover:text-ink"
+                }`}
+              >
+                <Zap size={11} /> Fast
+              </button>
+              <button
+                type="button"
+                aria-pressed={!fastActive}
+                onClick={() => settingsStore.set((s) => ({ ...s, model: pickTierModel("smart", keys, custom) }))}
+                title="Smart model for code and deep analysis"
+                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] transition ${
+                  !fastActive ? "bg-accent/20 text-accent" : "text-mute hover:text-ink"
+                }`}
+              >
+                <Brain size={11} /> Smart
+              </button>
+            </div>
           </div>
           {busy ? (
             <button
@@ -268,7 +372,12 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
           </div>
         </div>
 
-        <div className="min-h-0 overflow-y-auto" style={{ flexGrow: chatMode ? 1 : 0, flexBasis: 0, transition: `flex-grow ${dur} ${ease}` }}>
+        <div
+          ref={scroller}
+          onScroll={onMessagesScroll}
+          className="relative min-h-0 overflow-y-auto"
+          style={{ flexGrow: chatMode ? 1 : 0, flexBasis: 0, transition: `flex-grow ${dur} ${ease}` }}
+        >
           <div className="mx-auto max-w-3xl space-y-6 py-6">
             {messages.map((m, i) => (
               <Fragment key={i}>
@@ -300,7 +409,10 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
                   ) : (
                     <Reply text={m.content} title={chat!.title} model={m.model} zip={zip} onPreview={setPreview} />
                   )}
-                  {m.usage && <div className="mt-1.5 text-[11px] tabular-nums text-mute">{usageLabel(m.usage)}</div>}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] tabular-nums text-mute">
+                    {m.usage && <span>{usageLabel(m.usage)}</span>}
+                    {!m.error && <CopyButton text={m.content} className="!px-1.5 !py-0.5 text-[11px]" />}
+                  </div>
                 </div>
               )}
               </Fragment>
@@ -339,7 +451,17 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
           </div>
         </div>
 
-        <div className="relative mx-auto w-full shrink-0 pb-4" style={{ maxWidth: chatMode ? 768 : 672, transition: `max-width ${dur} ${ease}` }}>
+        <div className="relative mx-auto w-full shrink-0 pb-[max(1rem,env(safe-area-inset-bottom))]" style={{ maxWidth: chatMode ? 768 : 672, transition: `max-width ${dur} ${ease}` }}>
+          {chatMode && awayFromBottom && (
+            <button
+              type="button"
+              onClick={() => scrollToBottom(true)}
+              className="anim-pop absolute -top-11 left-1/2 z-20 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-line bg-panel px-3 py-1 text-xs text-ink shadow-lg shadow-black/40 transition hover:border-accent hover:text-accent"
+              title="Scroll to latest message"
+            >
+              <ArrowDown size={13} /> {busy ? "New text" : "Latest"}
+            </button>
+          )}
           <div
             className="pointer-events-none absolute -top-[42px] left-6"
             style={{

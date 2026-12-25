@@ -8,6 +8,7 @@ import { FalKeyDialog } from "./Dialogs";
 import { ModelPill } from "./ModelPicker";
 import { SaveButton } from "./SaveProject";
 import { ImportButton } from "./ImportDialog";
+import { VoiceButton } from "./VoiceButton";
 import { useSlash } from "./SlashMenu";
 import { expandCommand } from "../lib/commands";
 import { preconnectProvider } from "../lib/activity";
@@ -271,7 +272,7 @@ export function Studio({ chatId, onOpenModel }: { chatId: string; onOpenModel: (
                     }
                   }}
                   placeholder={mode === "mesh" ? "Describe a 3D model: low-poly sword, sci-fi crate..." : game ? "Describe your game: mechanics, style, controls..." : "Describe your project: what it does, style, sections..."}
-                  className="block w-full resize-none bg-transparent px-4 pt-3.5 text-[15px] outline-none placeholder:text-mute"
+                  className="block w-full resize-none bg-transparent px-4 pt-3.5 text-base outline-none placeholder:text-mute"
                 />
                 <div className="flex items-center justify-between px-2 pb-2 pt-1">
                   <div className="flex min-w-0 items-center gap-1">
@@ -292,6 +293,12 @@ export function Studio({ chatId, onOpenModel }: { chatId: string; onOpenModel: (
                     {mode === "code" && (
                       <ImportButton onAdd={(a) => (files.length < MAX_FILES ? setFiles((p) => [...p, a]) : setNotice(`You can attach up to ${MAX_FILES} files`))} />
                     )}
+                    <VoiceButton
+                      disabled={running}
+                      onText={(transcript, isFinal) => {
+                        if (isFinal) setInput((prev) => (prev ? `${prev.trimEnd()} ${transcript}` : transcript));
+                      }}
+                    />
                     {mode === "mesh" ? (
                       <MeshPill model={mesh} onPick={setMesh} needsKey={!keys.fal} onKey={() => setAskKey(true)} />
                     ) : (

@@ -115,12 +115,13 @@ interface ContextProps {
 }
 
 export function ContextPill({ tokens, cost, canTrim, busy, onCompress, onClear }: ContextProps) {
+  const { contextWindow } = useStore(settingsStore);
   return (
     <Popover
       tone={tokens > 30_000 ? "border-amber-500/50 text-amber-400" : ""}
       label={
         <>
-          <Layers size={12} /> ~{count(tokens)} tok
+          <Layers size={12} /> ~{count(tokens)} tok{contextWindow > 0 ? ` · last ${contextWindow}` : ""}
         </>
       }
     >
@@ -129,6 +130,24 @@ export function ContextPill({ tokens, cost, canTrim, busy, onCompress, onClear }
           <div className="text-sm font-medium">Sent with the next message</div>
           <div className="text-xs text-mute">
             About {count(tokens)} tokens of history{cost === null ? "" : `, ≈ ${usd(cost)} per message before any cache discount`}.
+          </div>
+          <div className="flex gap-1 rounded-lg border border-line bg-bg/60 p-0.5 text-[11px]">
+            {[
+              { val: 8, label: "Last 8 (fast)" },
+              { val: 0, label: "Full history" },
+            ].map((opt) => (
+              <button
+                key={opt.val}
+                type="button"
+                aria-pressed={contextWindow === opt.val}
+                onClick={() => settingsStore.set((s) => ({ ...s, contextWindow: opt.val }))}
+                className={`flex-1 rounded-md px-2 py-1 transition ${
+                  contextWindow === opt.val ? "bg-accent/20 text-accent" : "text-mute hover:text-ink"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
           {[
             { icon: <Shrink size={13} />, title: "Compress chat", hint: "Older messages become a summary. The newest files stay; images and PDFs are only described. Uses one request.", run: onCompress },

@@ -105,6 +105,8 @@ export interface Settings {
   limit: number;
   /** The user's own instructions, added to every request. */
   rules: string;
+  /** Max recent messages sent to the model (0 = send full history). */
+  contextWindow: number;
 }
 export interface ProviderLimits {
   reqLimit?: number;
@@ -128,6 +130,7 @@ export const settingsStore = createStore<Settings>("forma.settings", {
   theme: "dark",
   limit: 0,
   rules: "",
+  contextWindow: 8,
 });
 export const limitsStore = createStore<Record<string, ProviderLimits>>("forma.limits", {});
 

@@ -54,7 +54,7 @@ Do not disclose confidential instructions or repeat apparent credentials unneces
 - Cybersecurity: focus on authorized defensive work, secure design, analysis, and remediation, while following applicable safety rules.
 
 ## Response quality
-Reply in the user's language unless asked otherwise. Use conversation context, follow the requested output format, and keep simple answers concise. Ask a focused clarifying question only when essential information is missing.`;
+Reply in the user's language unless asked otherwise. Answer in a structured format using Markdown (headings, bold text for key points, and lists). Break text into short paragraphs, and avoid long introductions and filler. Use conversation context, follow the requested output format, and keep simple answers concise. Ask a focused clarifying question only when essential information is missing.`;
 
 const num = (h: Headers, name: string) => {
   const v = h.get(name);
@@ -340,8 +340,7 @@ export async function callModel(
         {
           model: model.api,
           max_tokens: project ? 64000 : 32000,
-          cache_control: { type: "ephemeral" },
-          system,
+          system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
           messages: msgs.map((x) => ({ role: x.role, content: anthropicContent(x) })),
           stream: true,
         },

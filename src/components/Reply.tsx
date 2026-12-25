@@ -16,13 +16,13 @@ interface Props {
 }
 
 export const Reply = memo(function Reply({ text, title, model, zip, live, onPreview }: Props) {
-  if (!zip) return <Markdown text={text} onPreview={onPreview} />;
+  if (!zip) return <Markdown text={text} onPreview={onPreview} live={live} />;
   const { parts, files } = splitReply(text);
   return (
     <>
       {parts.map((part, i) =>
         typeof part === "string" ? (
-          part.trim() && <Markdown key={i} text={part.trim()} onPreview={onPreview} />
+          part.trim() && <Markdown key={i} text={part.trim()} onPreview={onPreview} live={live && i === parts.length - 1} />
         ) : (
           <Step key={i} file={part} live={live} />
         ),

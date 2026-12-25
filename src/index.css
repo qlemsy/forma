@@ -206,6 +206,26 @@ body {
 .dots span:nth-child(3) {
   animation-delay: 0.3s;
 }
+@keyframes caret-blink {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0;
+  }
+}
+.stream-caret {
+  display: inline-block;
+  width: 0.45em;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  border-radius: 2px;
+  background: var(--color-accent);
+  animation: caret-blink 0.9s step-end infinite;
+}
 .shimmer {
   background: linear-gradient(90deg, var(--color-mute), var(--color-ink), var(--color-mute));
   background-size: 200% 100%;

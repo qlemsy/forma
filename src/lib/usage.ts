@@ -24,11 +24,17 @@ export function requestTokens(history: { content: string; files?: Attachment[] }
   return sent + 700 + est(settingsStore.get().rules);
 }
 
-/** The messages that go to the model, honouring cleared or compressed history. */
-export function contextOf(chat: Pick<Chat, "messages" | "skip" | "summary">, next?: ChatMsg) {
-  const list = [...chat.messages.slice(chat.skip ?? 0), ...(next ? [next] : [])]
+/** The messages that go to the model, honouring cleared, compressed, and windowed history. */
+export function contextOf(chat: Pick<Chat, "messages" | "skip" | "summary">, next?: ChatMsg, ignoreWindow = false) {
+  let list = [...chat.messages.slice(chat.skip ?? 0), ...(next ? [next] : [])]
     .filter((m) => !m.error)
     .map((m) => ({ role: m.role, content: m.content, files: m.files }));
+  const cap = ignoreWindow ? 0 : settingsStore.get().contextWindow;
+  if (cap > 0 && list.length > cap) {
+    list = list.slice(-cap);
+    // Keep conversation alternating starting with a user turn when possible.
+    if (list.length > 1 && list[0].role === "assistant") list = list.slice(1);
+  }
   if (chat.summary && list.length) list[0] = { ...list[0], content: `${chat.summary}\n\n---\n\n${list[0].content}` };
   return list;
 }

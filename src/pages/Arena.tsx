@@ -5,6 +5,7 @@ import { DeliveryToggle, FileChips } from "../components/Composer";
 import { Reply } from "../components/Reply";
 import { SpendPill } from "../components/Spend";
 import { Status, WorkedBadge } from "../components/Status";
+import { CopyButton } from "../lib/markdown";
 import { run, stop, useChatJob } from "../lib/chatJobs";
 import { ACCEPT, MAX_FILES, readAttachment, type Attachment } from "../lib/files";
 import { allModels, findModel, PROVIDERS, type Model } from "../lib/models";
@@ -188,7 +189,7 @@ export function Arena({ onOpenModel, onOpenChat }: Props) {
               }
             }}
             placeholder={`One prompt for ${slots.length} models`}
-            className="block w-full resize-none bg-transparent px-4 pt-3.5 text-[15px] outline-none placeholder:text-mute"
+            className="block w-full resize-none bg-transparent px-4 pt-3.5 text-base outline-none placeholder:text-mute"
           />
           <div className="flex items-center justify-between px-2 pb-2 pt-1">
             <input
@@ -270,14 +271,21 @@ function Column({ data, fastest, cheapest, removable, onRemove, onKeep, onOpenMo
   const job = useChatJob(data.id);
   const model: Model = findModel(data.model, custom);
   const scroller = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
   const zip = delivery === "zip";
   const request = data.messages.filter((m) => m.role === "user").at(-1)?.content ?? "";
 
   useEffect(() => onRunning(!!job), [!!job]);
   useEffect(() => {
     const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
   }, [data.messages.length, job?.text]);
+
+  const onColScroll = () => {
+    const el = scroller.current;
+    if (!el) return;
+    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+  };
 
   return (
     <section className="flex w-[84%] shrink-0 snap-center flex-col overflow-hidden rounded-2xl border border-line bg-card/40 md:w-auto md:min-w-0 md:flex-1 md:shrink">
@@ -315,7 +323,7 @@ function Column({ data, fastest, cheapest, removable, onRemove, onKeep, onOpenMo
         )}
       </div>
 
-      <div ref={scroller} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3">
+      <div ref={scroller} onScroll={onColScroll} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3">
         {!data.messages.length && <div className="py-10 text-center text-sm text-mute">The answer from {model.name} appears here.</div>}
         {data.messages.map((m, i) =>
           m.role === "user" ? (
@@ -337,10 +345,11 @@ function Column({ data, fastest, cheapest, removable, onRemove, onKeep, onOpenMo
                 <Reply text={m.content} title={(data.messages[0]?.content || "comparison").slice(0, 48)} model={m.model} zip={zip} onPreview={onPreview} />
               )}
               {!m.error && (
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-[11px] tabular-nums text-mute">
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] tabular-nums text-mute">
                   <span>{m.model}</span>
                   {m.ms !== undefined && <WorkedBadge ts={m.ts} ms={m.ms} />}
                   {m.usage && <span>· {usageLabel(m.usage)}</span>}
+                  <CopyButton text={m.content} className="!px-1.5 !py-0.5 text-[11px]" />
                 </div>
               )}
             </div>
