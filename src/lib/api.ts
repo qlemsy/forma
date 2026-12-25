@@ -1,6 +1,6 @@
 import { withText, type Attachment } from "./files";
 import { friendlyError } from "./aiService";
-import { adaptPrompt, buildPrompt, withRules } from "./prompt";
+import { adaptPrompt, buildPrompt, isSimplePrompt, withRules } from "./prompt";
 import { readSSE } from "./stream";
 import type { Kind, Model, Provider } from "./models";
 import { settingsStore, type Project, type ProviderLimits, type Usage } from "./store";
@@ -16,6 +16,22 @@ export interface Result extends Usage {
   text: string;
   saved: number;
   limits?: Omit<ProviderLimits, "ts">;
+}
+
+export type ApiEvent =
+  | { type: "connected"; status: number; connectMs: number }
+  | { type: "host"; host: string }
+  | { type: "keepalive"; comment?: string }
+  | { type: "thought"; chunk: string; totalChars: number; firstThought: boolean }
+  | { type: "text"; chunk: string; full: string; firstText: boolean }
+  | { type: "usage"; input?: number; output?: number; thoughtTokens?: number };
+
+export interface CallOptions {
+  onEvent?: (e: ApiEvent) => void;
+  /** Override per-attempt connection/TTFB timeout in ms. */
+  connectTimeoutMs?: number;
+  /** Override idle stream stall timeout in ms. */
+  idleTimeoutMs?: number;
 }
 
 export const SYSTEM_PROMPT = `You are a capable assistant in an AI creation app. Infer the user's intent from the latest message and conversation, then silently apply the most relevant specialist approach. Combine approaches when a request spans multiple tasks; do not mention internal routing unless asked.
@@ -45,6 +61,16 @@ const num = (h: Headers, name: string) => {
   return v !== null && v.trim() !== "" && !Number.isNaN(Number(v)) ? Number(v) : undefined;
 };
 
+function parseRetryAfter(h: Headers): number | undefined {
+  const raw = h.get("retry-after");
+  if (!raw) return undefined;
+  const secs = Number(raw);
+  if (!Number.isNaN(secs) && secs > 0) return Math.round(secs * 1000);
+  const date = Date.parse(raw);
+  if (!Number.isNaN(date) && date > Date.now()) return date - Date.now();
+  return undefined;
+}
+
 function readLimits(h: Headers, kind: Kind): Result["limits"] {
   if (kind === "gemini") return undefined;
   const a = kind === "anthropic";
@@ -73,7 +99,12 @@ async function post(name: string, url: string, headers: Record<string, string>, 
     /* not json */
   }
   const msg = data?.error?.message ?? data?.error ?? data?.message ?? raw.slice(0, 200);
-  throw Object.assign(new Error(friendlyError(res.status, name, typeof msg === "string" ? msg : JSON.stringify(msg))), { status: res.status });
+  const detail = typeof msg === "string" ? msg : JSON.stringify(msg);
+  throw Object.assign(new Error(friendlyError(res.status, name, detail)), {
+    status: res.status,
+    detail,
+    retryAfterMs: parseRetryAfter(res.headers),
+  });
 }
 
 const binary = (m: Msg) => (m.files ?? []).filter((f) => f.data);
@@ -110,6 +141,68 @@ function geminiParts(m: Msg) {
   return [...(text ? [{ text }] : []), ...binary(m).map((f) => ({ inlineData: { mimeType: f.mime, data: f.data } }))];
 }
 
+/** Remember Gemini models that reject `thinkingConfig` so we never pay a retry round-trip twice. */
+const noThinkingConfig = new Set<string>();
+
+function geminiThinkingConfig(model: Model, simple: boolean): Record<string, unknown> | undefined {
+  if (noThinkingConfig.has(model.id)) return undefined;
+  if (/^gemini-(?:3|4|helium)/i.test(model.api)) {
+    const isLight = /(?:flash|lite)/i.test(model.api);
+    return simple
+      ? { thinkingLevel: isLight ? "minimal" : "low", includeThoughts: true }
+      : { includeThoughts: true };
+  }
+  if (/^gemini-2\.5/i.test(model.api)) {
+    if (simple && /(?:flash)/i.test(model.api)) return { thinkingBudget: 0 };
+    return { includeThoughts: true };
+  }
+  return undefined;
+}
+
+const isThinkingConfigError = (e: unknown) => {
+  const err = e as { status?: number; detail?: string; message?: string };
+  return err.status === 400 && /thinking|includeThoughts/i.test(`${err.detail ?? ""} ${err.message ?? ""}`);
+};
+
+/** Creates a linked AbortController that fires on either external cancel or connect/idle timeouts. */
+function makeAttemptGuard(external: AbortSignal | undefined, connectTimeoutMs: number, idleTimeoutMs: number) {
+  const ctrl = new AbortController();
+  let timedOutReason: string | null = null;
+  let timer = 0;
+
+  const onExternal = () => ctrl.abort(external?.reason);
+  if (external) {
+    if (external.aborted) ctrl.abort(external.reason);
+    else external.addEventListener("abort", onExternal, { once: true });
+  }
+
+  const arm = (ms: number, reason: string) => {
+    window.clearTimeout(timer);
+    if (ctrl.signal.aborted || ms <= 0) return;
+    timer = window.setTimeout(() => {
+      timedOutReason = reason;
+      ctrl.abort(new Error(reason));
+    }, ms);
+  };
+
+  arm(connectTimeoutMs, `No response from server within ${(connectTimeoutMs / 1000).toFixed(0)}s`);
+
+  return {
+    signal: ctrl.signal,
+    /** Call when HTTP headers arrive or any stream chunk arrives. */
+    pulse() {
+      arm(idleTimeoutMs, `Stream stalled for ${(idleTimeoutMs / 1000).toFixed(0)}s`);
+    },
+    get timedOut() {
+      return timedOutReason;
+    },
+    dispose() {
+      window.clearTimeout(timer);
+      external?.removeEventListener("abort", onExternal);
+    },
+  };
+}
+
 export async function callModel(
   model: Model,
   provider: Provider,
@@ -119,17 +212,32 @@ export async function callModel(
   onText?: (full: string) => void,
   project?: Project,
   instructions?: string,
+  options?: CallOptions,
 ): Promise<Result> {
+  const simple = !project && !instructions && isSimplePrompt(msgs);
+  const rawLen = msgs.reduce((n, m) => n + withText(m.content, m.files).length, 0);
+  const connectTimeoutMs = options?.connectTimeoutMs ?? (simple ? 12_000 : project || rawLen > 24_000 ? 35_000 : 20_000);
+  const idleTimeoutMs = options?.idleTimeoutMs ?? 30_000;
+
+  const system =
+    instructions ??
+    withRules(project ? buildPrompt(SYSTEM_PROMPT, project, provider.kind) : adaptPrompt(SYSTEM_PROMPT, model, provider.kind, simple), settingsStore.get().rules);
+
+  const attemptStart = Date.now();
+  const guard = makeAttemptGuard(signal, connectTimeoutMs, idleTimeoutMs);
+
   let text = "";
   let input = 0;
   let output = 0;
+  let thoughtTokens = 0;
+  let thoughtChars = 0;
   let cached = 0;
   let written = 0;
   let res: Response | undefined;
-  const system =
-    instructions ?? withRules(project ? buildPrompt(SYSTEM_PROMPT, project, provider.kind) : adaptPrompt(SYSTEM_PROMPT, model, provider.kind), settingsStore.get().rules);
   let charged: number | undefined;
   let started = false;
+  let reportedHost = "";
+
   const usage = (finished: boolean): Result => {
     const estimated = !finished || !input || !output;
     const read = input || est(system + msgs.map((x) => withText(x.content, x.files)).join(""));
@@ -146,14 +254,37 @@ export async function callModel(
       cost: charged ?? (priced ? listed : null),
       charged: charged !== undefined,
       estimated,
-      limits: readLimits(res!.headers, provider.kind),
+      limits: res ? readLimits(res.headers, provider.kind) : undefined,
     };
   };
+
   const add = (chunk?: string) => {
     if (!chunk) return;
+    const firstText = text.length === 0;
     text += chunk;
     onText?.(text);
+    options?.onEvent?.({ type: "text", chunk, full: text, firstText });
   };
+
+  const addThought = (chunk?: string) => {
+    if (!chunk) return;
+    const firstThought = thoughtChars === 0;
+    thoughtChars += chunk.length;
+    options?.onEvent?.({ type: "thought", chunk, totalChars: thoughtChars, firstThought });
+  };
+
+  const emitConnected = (r: Response) => {
+    guard.pulse();
+    options?.onEvent?.({ type: "connected", status: r.status, connectMs: Date.now() - attemptStart });
+  };
+
+  const sseHandlers = (onEvent: (d: Record<string, any>) => void) => ({
+    onPulse: () => guard.pulse(),
+    onComment: (comment: string) => {
+      options?.onEvent?.({ type: "keepalive", comment: comment || undefined });
+    },
+    onEvent,
+  });
 
   try {
     if (provider.kind === "openai") {
@@ -165,22 +296,38 @@ export async function callModel(
           model: model.api,
           messages: [{ role: "system", content: system }, ...msgs.map((x) => ({ role: x.role, content: openaiContent(x, provider.id) }))],
           stream: true,
-          // Same weights on every host for closed models, so the fastest host costs no quality.
-          ...(provider.id === "openrouter" && /^(anthropic\/claude|openai\/gpt-\d|google\/gemini)/.test(model.api) ? { provider: { sort: "throughput" } } : {}),
+          // OpenRouter routes the same model weights to the fastest host when sort=throughput is set (zero quality loss).
+          ...(provider.id === "openrouter" && !/^openrouter\//.test(model.api) ? { provider: { sort: "throughput" } } : {}),
           ...(provider.id === "mistral" ? {} : { stream_options: { include_usage: true } }),
         },
-        signal,
+        guard.signal,
       );
       started = true;
-      await readSSE(res, (d) => {
-        add(d.choices?.[0]?.delta?.content);
-        const u = d.usage ?? d.x_groq?.usage;
-        if (!u) return;
-        if (provider.id === "openrouter" && typeof u.cost === "number") charged = u.cost;
-        input = u.prompt_tokens ?? 0;
-        output = u.completion_tokens ?? 0;
-        cached = u.prompt_tokens_details?.cached_tokens ?? u.prompt_cache_hit_tokens ?? 0;
-      });
+      emitConnected(res);
+      await readSSE(
+        res,
+        sseHandlers((d) => {
+          if (typeof d.provider === "string" && d.provider && d.provider !== reportedHost) {
+            reportedHost = d.provider;
+            options?.onEvent?.({ type: "host", host: d.provider });
+          }
+          const delta = d.choices?.[0]?.delta;
+          if (delta) {
+            const reasoning = delta.reasoning_content ?? delta.reasoning;
+            if (typeof reasoning === "string" && reasoning) addThought(reasoning);
+            add(delta.content);
+          }
+          const u = d.usage ?? d.x_groq?.usage;
+          if (!u) return;
+          if (provider.id === "openrouter" && typeof u.cost === "number") charged = u.cost;
+          input = u.prompt_tokens ?? input;
+          output = u.completion_tokens ?? output;
+          cached = u.prompt_tokens_details?.cached_tokens ?? u.prompt_cache_hit_tokens ?? cached;
+          const rt = u.completion_tokens_details?.reasoning_tokens;
+          if (typeof rt === "number") thoughtTokens = rt;
+          options?.onEvent?.({ type: "usage", input, output, thoughtTokens: thoughtTokens || undefined });
+        }),
+      );
     } else if (provider.kind === "anthropic") {
       res = await post(
         provider.name,
@@ -190,51 +337,101 @@ export async function callModel(
           "anthropic-version": "2023-06-01",
           "anthropic-dangerous-direct-browser-access": "true",
         },
-        { model: model.api, max_tokens: project ? 64000 : 32000, cache_control: { type: "ephemeral" }, system, messages: msgs.map((x) => ({ role: x.role, content: anthropicContent(x) })), stream: true },
-        signal,
-      );
-      started = true;
-      await readSSE(res, (d) => {
-        if (d.type === "content_block_delta") add(d.delta?.text);
-        const u = d.message?.usage ?? d.usage;
-        if (!u) return;
-        if (u.input_tokens !== undefined) {
-          cached = u.cache_read_input_tokens ?? 0;
-          written = u.cache_creation_input_tokens ?? 0;
-          input = u.input_tokens + cached + written;
-        }
-        output = u.output_tokens ?? output;
-      });
-    } else {
-      res = await post(
-        provider.name,
-        `${provider.baseUrl}/models/${model.api}:streamGenerateContent?alt=sse`,
-        { "x-goog-api-key": key },
         {
-          systemInstruction: { parts: [{ text: system }] },
-          contents: msgs.map((x) => ({
-            role: x.role === "assistant" ? "model" : "user",
-            parts: geminiParts(x),
-          })),
+          model: model.api,
+          max_tokens: project ? 64000 : 32000,
+          cache_control: { type: "ephemeral" },
+          system,
+          messages: msgs.map((x) => ({ role: x.role, content: anthropicContent(x) })),
+          stream: true,
         },
-        signal,
+        guard.signal,
       );
       started = true;
-      await readSSE(res, (d) => {
-        add((d.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string; thought?: boolean }) => (p.thought ? "" : (p.text ?? ""))).join(""));
-        const u = d.usageMetadata;
-        if (!u) return;
-        input = u.promptTokenCount ?? 0;
-        output = (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0);
-        cached = u.cachedContentTokenCount ?? 0;
-      });
+      emitConnected(res);
+      await readSSE(
+        res,
+        sseHandlers((d) => {
+          if (d.type === "content_block_delta") {
+            if (d.delta?.type === "thinking_delta" && typeof d.delta.thinking === "string") addThought(d.delta.thinking);
+            else add(d.delta?.text);
+          }
+          const u = d.message?.usage ?? d.usage;
+          if (!u) return;
+          if (u.input_tokens !== undefined) {
+            cached = u.cache_read_input_tokens ?? 0;
+            written = u.cache_creation_input_tokens ?? 0;
+            input = u.input_tokens + cached + written;
+          }
+          output = u.output_tokens ?? output;
+          options?.onEvent?.({ type: "usage", input, output });
+        }),
+      );
+    } else {
+      const sendGemini = (thinkingConfig?: Record<string, unknown>) =>
+        post(
+          provider.name,
+          `${provider.baseUrl}/models/${model.api}:streamGenerateContent?alt=sse`,
+          { "x-goog-api-key": key },
+          {
+            systemInstruction: { parts: [{ text: system }] },
+            contents: msgs.map((x) => ({
+              role: x.role === "assistant" ? "model" : "user",
+              parts: geminiParts(x),
+            })),
+            ...(thinkingConfig ? { generationConfig: { thinkingConfig } } : {}),
+          },
+          guard.signal,
+        );
+
+      const tc = geminiThinkingConfig(model, simple);
+      try {
+        res = await sendGemini(tc);
+      } catch (e) {
+        if (tc && isThinkingConfigError(e)) {
+          noThinkingConfig.add(model.id);
+          res = await sendGemini(undefined);
+        } else {
+          throw e;
+        }
+      }
+      started = true;
+      emitConnected(res);
+      await readSSE(
+        res,
+        sseHandlers((d) => {
+          const parts = d.candidates?.[0]?.content?.parts ?? [];
+          for (const p of parts as { text?: string; thought?: boolean }[]) {
+            if (!p.text) continue;
+            if (p.thought) addThought(p.text);
+            else add(p.text);
+          }
+          const u = d.usageMetadata;
+          if (!u) return;
+          input = u.promptTokenCount ?? input;
+          thoughtTokens = u.thoughtsTokenCount ?? thoughtTokens;
+          output = (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0);
+          cached = u.cachedContentTokenCount ?? cached;
+          options?.onEvent?.({ type: "usage", input, output, thoughtTokens: thoughtTokens || undefined });
+        }),
+      );
     }
 
     if (!text) throw new Error("Empty response from the model");
   } catch (e) {
+    if (guard.timedOut && !signal?.aborted) {
+      const timeoutErr = Object.assign(new Error(guard.timedOut), {
+        status: 504,
+        timedOut: true,
+        ...(started && (text || input) ? { usage: usage(false) } : {}),
+      });
+      throw timeoutErr;
+    }
     // The provider bills what it already processed, so a stopped reply still counts.
     if (started && (text || input || signal?.aborted)) Object.assign(e as object, { usage: usage(false) });
     throw e;
+  } finally {
+    guard.dispose();
   }
   return usage(true);
 }

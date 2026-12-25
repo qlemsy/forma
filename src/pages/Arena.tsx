@@ -4,7 +4,7 @@ import { ArrowUp, Download, MessageSquare, Paperclip, Plus, Square, X } from "lu
 import { DeliveryToggle, FileChips } from "../components/Composer";
 import { Reply } from "../components/Reply";
 import { SpendPill } from "../components/Spend";
-import { duration, Status } from "../components/Status";
+import { Status, WorkedBadge } from "../components/Status";
 import { run, stop, useChatJob } from "../lib/chatJobs";
 import { ACCEPT, MAX_FILES, readAttachment, type Attachment } from "../lib/files";
 import { allModels, findModel, PROVIDERS, type Model } from "../lib/models";
@@ -337,10 +337,10 @@ function Column({ data, fastest, cheapest, removable, onRemove, onKeep, onOpenMo
                 <Reply text={m.content} title={(data.messages[0]?.content || "comparison").slice(0, 48)} model={m.model} zip={zip} onPreview={onPreview} />
               )}
               {!m.error && (
-                <div className="mt-1.5 text-[11px] tabular-nums text-mute">
-                  {m.model}
-                  {m.ms !== undefined && ` · ${duration(m.ms)}`}
-                  {m.usage && ` · ${usageLabel(m.usage)}`}
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-[11px] tabular-nums text-mute">
+                  <span>{m.model}</span>
+                  {m.ms !== undefined && <WorkedBadge ts={m.ts} ms={m.ms} />}
+                  {m.usage && <span>· {usageLabel(m.usage)}</span>}
                 </div>
               )}
             </div>
@@ -350,7 +350,7 @@ function Column({ data, fastest, cheapest, removable, onRemove, onKeep, onOpenMo
           <div>
             {job.text && <Reply text={job.text} title="" zip={zip} live onPreview={onPreview} />}
             <div className="mt-2">
-              <Status since={job.since} request={request} text={job.text} />
+              <Status since={job.since} request={request} text={job.text} activity={job.activity} />
             </div>
             <div className="mt-1 text-[11px] tabular-nums text-mute">
               ~{count(job.input)} in · ~{count(est(job.text))} out

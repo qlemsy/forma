@@ -133,7 +133,7 @@ export function Workspace({ project, list, index, onIndex, job }: Props) {
                 </>
               ) : (
                 <>
-                  <Status since={job.since} request={`${project.kind} ${job.prompt}`} text={streaming ? "```" : ""} />
+                  <Status since={job.since} request={`${project.kind} ${job.prompt}`} text={streaming ? "```" : ""} activity={job.activity} />
                   <span className="text-[11px] tabular-nums text-mute">
                     ~{count(job.input ?? 0)} in · ~{count(est(streaming))} out
                   </span>

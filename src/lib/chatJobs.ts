@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { callModel, type Result } from "./api";
+import { appendThought, createActivity, pushEvent, saveActivity, type ActivityState } from "./activity";
+import { callModel, type ApiEvent, type Result } from "./api";
 import { callWithFallback } from "./fallback";
 import { withText } from "./files";
 import { PROVIDERS, type Model } from "./models";
@@ -13,6 +14,7 @@ export interface ChatJob {
   since: number;
   input: number;
   abort: AbortController;
+  activity: ActivityState;
 }
 
 let jobs: Record<string, ChatJob> = {};
@@ -36,11 +38,80 @@ const push = (id: string, msg: ChatMsg) =>
 
 const failure = (e: unknown) => (e instanceof TypeError ? "Network error. Check your connection." : (e as Error).message);
 
+/** Helper to apply structured ApiEvents onto an ActivityState. */
+export function reduceApiEvent(prev: ActivityState, e: ApiEvent): { next: ActivityState; immediate: boolean } {
+  if (e.type === "connected") {
+    const next = pushEvent(
+      { ...prev, phase: "waiting", httpStatus: e.status, connectMs: e.connectMs },
+      { kind: "info", label: `HTTP ${e.status} in ${(e.connectMs / 1000).toFixed(2)}s — waiting for first token` },
+    );
+    return { next, immediate: true };
+  }
+  if (e.type === "host") {
+    const next = pushEvent({ ...prev, host: e.host }, { kind: "info", label: `Routed via ${e.host}` });
+    return { next, immediate: true };
+  }
+  if (e.type === "keepalive") {
+    const keepAlives = prev.keepAlives + 1;
+    const base: ActivityState = { ...prev, keepAlives, note: e.comment };
+    const next =
+      keepAlives === 1 || keepAlives % 3 === 0
+        ? pushEvent(base, { kind: "info", label: e.comment ? `Server heartbeat: ${e.comment}` : `Server keep-alive #${keepAlives}` })
+        : base;
+    return { next, immediate: keepAlives === 1 };
+  }
+  if (e.type === "thought") {
+    const nowMs = Math.max(0, Date.now() - prev.since);
+    let next: ActivityState = {
+      ...prev,
+      phase: prev.outputChars > 0 ? "streaming" : "thinking",
+      thoughtChars: e.totalChars,
+      thoughtText: appendThought(prev.thoughtText, e.chunk),
+      ttftMs: prev.ttftMs ?? nowMs,
+    };
+    if (e.firstThought) {
+      next = pushEvent(next, { kind: "info", label: `Model started thinking (${(nowMs / 1000).toFixed(2)}s)` });
+    }
+    return { next, immediate: e.firstThought };
+  }
+  if (e.type === "text") {
+    const nowMs = Math.max(0, Date.now() - prev.since);
+    let next: ActivityState = {
+      ...prev,
+      phase: "streaming",
+      outputChars: e.full.length,
+      ttftMs: prev.ttftMs ?? nowMs,
+      firstTextMs: prev.firstTextMs ?? nowMs,
+    };
+    if (e.firstText) {
+      next = pushEvent(next, { kind: "ok", label: `First token received (${(nowMs / 1000).toFixed(2)}s)` });
+    }
+    return { next, immediate: e.firstText };
+  }
+  if (e.type === "usage") {
+    const next: ActivityState = {
+      ...prev,
+      inputTokens: e.input ?? prev.inputTokens,
+      outputTokens: e.output ?? prev.outputTokens,
+      thoughtTokens: e.thoughtTokens ?? prev.thoughtTokens,
+    };
+    return { next, immediate: false };
+  }
+  return { next: prev, immediate: false };
+}
+
 /** Sends one request and records what it cost, even when it is stopped half way. */
-async function ask(model: Model, history: ReturnType<typeof contextOf>, abort: AbortController, onText: (full: string) => void, instructions?: string) {
+async function ask(
+  model: Model,
+  history: ReturnType<typeof contextOf>,
+  abort: AbortController,
+  onText: (full: string) => void,
+  instructions?: string,
+  onEvent?: (e: ApiEvent) => void,
+) {
   const provider = PROVIDERS[model.provider];
   try {
-    const res = await callModel(model, provider, keysStore.get()[provider.id], history, abort.signal, onText, undefined, instructions);
+    const res = await callModel(model, provider, keysStore.get()[provider.id], history, abort.signal, onText, undefined, instructions, { onEvent });
     recordUsage(model.id, res, res.limits);
     return res;
   } catch (e) {
@@ -56,27 +127,102 @@ export async function run(key: string, model: Model, history: ReturnType<typeof 
   const abort = new AbortController();
   const since = Date.now();
   const input = requestTokens(history);
-  set(key, { kind: "reply", text: "", since, input, abort });
+  let activity = createActivity({
+    provider: PROVIDERS[model.provider].name,
+    model: model.name,
+    modelId: model.id,
+    inputTokens: input,
+    since,
+    maxAttempts: fallback ? 4 : 1,
+  });
   let partial = "";
   let timer = 0;
   let used = model;
-  const answer = (content: string, usage?: Result) =>
-    add({ role: "assistant", content, ts: Date.now(), ms: Date.now() - since, model: used.name, usage: usage && toUsage(usage) });
+
+  const flush = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = 0;
+    }
+    if (jobs[key]) set(key, { kind: "reply", text: partial, since, input, abort, activity });
+  };
+  const schedule = (immediate = false) => {
+    if (immediate) return flush();
+    if (!timer) timer = window.setTimeout(flush, 60);
+  };
+
+  set(key, { kind: "reply", text: "", since, input, abort, activity });
+
+  const onEvent = (e: ApiEvent) => {
+    const r = reduceApiEvent(activity, e);
+    activity = r.next;
+    schedule(r.immediate);
+  };
+
+  const answer = (content: string, usage?: Result) => {
+    const ts = Date.now();
+    const finalActivity: ActivityState = {
+      ...pushEvent(
+        {
+          ...activity,
+          phase: "done",
+          finishedAt: ts,
+          outputChars: content.length,
+          outputTokens: usage && !usage.estimated ? usage.output : activity.outputTokens,
+          inputTokens: usage && !usage.estimated ? usage.input : activity.inputTokens,
+        },
+        { kind: "ok", label: `Completed in ${((ts - since) / 1000).toFixed(2)}s` },
+      ),
+    };
+    saveActivity(ts, finalActivity);
+    add({ role: "assistant", content, ts, ms: ts - since, model: used.name, usage: usage && toUsage(usage) });
+  };
+
   try {
     const show = (full: string) => {
+      const isFirst = !partial;
       partial = full;
-      timer ||= window.setTimeout(() => {
-        timer = 0;
-        set(key, { kind: "reply", text: partial, since, input, abort });
-      }, 80);
+      schedule(isFirst);
     };
     let res: Result;
     if (fallback) {
-      const got = await callWithFallback(model, history, abort.signal, show);
+      const got = await callWithFallback(model, history, abort.signal, show, undefined, {
+        onEvent,
+        onAttempt: ({ model: nextModel, providerName, attempt, maxAttempts, previousModel, reason }) => {
+          used = nextModel;
+          const base: ActivityState = {
+            ...activity,
+            phase: previousModel ? "retrying" : "connecting",
+            provider: providerName,
+            model: nextModel.name,
+            modelId: nextModel.id,
+            host: undefined,
+            httpStatus: undefined,
+            connectMs: undefined,
+            attempt,
+            maxAttempts,
+          };
+          activity = previousModel
+            ? pushEvent(base, {
+                kind: "warn",
+                label: `${previousModel.name} failed (${reason}) → trying ${nextModel.name} (${attempt}/${maxAttempts})`,
+              })
+            : {
+                ...base,
+                events:
+                  attempt === 1 && nextModel.id === model.id
+                    ? base.events
+                    : [...base.events, { at: Math.max(0, Date.now() - since), kind: "info", label: `Calling ${providerName} (${nextModel.name})` }],
+              };
+          schedule(true);
+        },
+      });
       used = got.model;
       res = got;
       recordUsage(used.id, res, res.limits);
-    } else res = await ask(model, history, abort, show);
+    } else {
+      res = await ask(model, history, abort, show, undefined, onEvent);
+    }
     answer(res.text, res);
   } catch (e) {
     const failed = (e as { model?: typeof model }).model;
@@ -86,7 +232,12 @@ export async function run(key: string, model: Model, history: ReturnType<typeof 
       if (spent) recordUsage(used.id, spent, spent.limits);
     }
     if (partial) answer(partial, (e as { usage?: Result }).usage);
-    if ((e as Error).name !== "AbortError") add({ role: "assistant", content: `Error: ${failure(e)}`, ts: Date.now(), model: used.name, error: true });
+    if ((e as Error).name !== "AbortError") {
+      const ts = Date.now();
+      const errMsg = failure(e);
+      saveActivity(ts, pushEvent({ ...activity, phase: "error", finishedAt: ts }, { kind: "error", label: errMsg }));
+      add({ role: "assistant", content: `Error: ${errMsg}`, ts, model: used.name, error: true });
+    }
   } finally {
     clearTimeout(timer);
     set(key);
@@ -139,9 +290,22 @@ export async function compressChat(chatId: string, model: Model): Promise<string
   const since = Date.now();
   const attached = old.flatMap((m) => m.files?.filter((f) => f.kind !== "text" && f.data) ?? []);
   const request = [{ role: "user" as const, content: transcript, files: attached }];
-  set(chatId, { kind: "compress", text: "", since, input: requestTokens(request), abort });
+  const input = requestTokens(request);
+  let activity = createActivity({
+    provider: PROVIDERS[model.provider].name,
+    model: model.name,
+    modelId: model.id,
+    inputTokens: input,
+    since,
+    note: `Compressing chat via ${PROVIDERS[model.provider].name} (${model.name})`,
+  });
+  set(chatId, { kind: "compress", text: "", since, input, abort, activity });
   try {
-    const res = await ask(model, request, abort, () => {}, SUMMARY);
+    const res = await ask(model, request, abort, () => {}, SUMMARY, (e) => {
+      const r = reduceApiEvent(activity, e);
+      activity = r.next;
+      if (r.immediate && jobs[chatId]) set(chatId, { kind: "compress", text: "", since, input, abort, activity });
+    });
     const code = [...files.values()].map((f) => `\`\`\`${f.lang} ${f.name}\n${f.code}\n\`\`\``).join("\n\n");
     const sources = [...texts].map(([name, text]) => `Attached file "${name}":\n\`\`\`\n${text}\n\`\`\``).join("\n\n");
     const kept = chat.summary?.match(/\n\nAttached file "[\s\S]*$/)?.[0] ?? "";

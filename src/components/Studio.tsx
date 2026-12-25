@@ -10,6 +10,7 @@ import { SaveButton } from "./SaveProject";
 import { ImportButton } from "./ImportDialog";
 import { useSlash } from "./SlashMenu";
 import { expandCommand } from "../lib/commands";
+import { preconnectProvider } from "../lib/activity";
 import { Workspace } from "./Workspace";
 import { codeHistory, generate3D, generateCode, MESH_MODELS, useJob, type MeshModel } from "../lib/aiService";
 import { ACCEPT, MAX_FILES, readAttachment, type Attachment } from "../lib/files";
@@ -251,6 +252,7 @@ export function Studio({ chatId, onOpenModel }: { chatId: string; onOpenModel: (
                 <FileChips files={files} model={mode === "code" ? model : undefined} onRemove={(i) => setFiles((p) => p.filter((_, j) => j !== i))} />
                 <textarea
                   ref={area}
+                  onFocus={() => preconnectProvider(provider.baseUrl)}
                   value={input}
                   rows={2}
                   onChange={(e) => setInput(e.target.value)}

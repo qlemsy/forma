@@ -8,7 +8,8 @@ import { DeliveryToggle, FileChips } from "./Composer";
 import { ContextPill, SpendPill } from "./Spend";
 import { clearHistory, compressChat, cutPoint, replyTo, restoreHistory, useChatJob } from "../lib/chatJobs";
 import { contextOf, count, inputCost, overBudget, requestTokens, usageLabel, usd, est } from "../lib/usage";
-import { duration, Status } from "./Status";
+import { Status, WorkedBadge } from "./Status";
+import { preconnectProvider } from "../lib/activity";
 import { CatHead, Streak } from "./Cat";
 import { Orb3D } from "./Orb3D";
 import { ModelPill } from "./ModelPicker";
@@ -146,11 +147,7 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
     replyTo(id, model);
   }
 
-  const warmUp = () => {
-    const link = Object.assign(document.createElement("link"), { rel: "preconnect", href: new URL(provider.baseUrl).origin, crossOrigin: "anonymous" });
-    document.head.append(link);
-    setTimeout(() => link.remove(), 10_000);
-  };
+  const warmUp = () => preconnectProvider(provider.baseUrl);
 
   const composer = (
     <div className="relative">
@@ -293,10 +290,10 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
                 </div>
               ) : (
                 <div className="anim-up">
-                  <div className="mb-1 flex items-center gap-2 text-xs text-mute">
+                  <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-mute">
                     <CatHead size={18} />
-                    {m.model}
-                    {m.ms !== undefined && <span>· worked for {duration(m.ms)}</span>}
+                    <span>{m.model}</span>
+                    {m.ms !== undefined && <WorkedBadge ts={m.ts} ms={m.ms} />}
                   </div>
                   {m.error ? (
                     <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">{m.content}</div>
@@ -312,18 +309,24 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
               <div>
                 <div className="mb-1 flex items-center gap-2 text-xs text-mute">
                   <CatHead size={18} />
-                  {model.name}
+                  {job.activity.model}
                 </div>
                 <Reply text={job.text} title={chat?.title ?? ""} zip={zip} live onPreview={setPreview} />
                 <div className="mt-2">
-                  <Status since={job.since} request={messages[messages.length - 1]?.content ?? ""} text={job.text} />
+                  <Status since={job.since} request={messages[messages.length - 1]?.content ?? ""} text={job.text} activity={job.activity} />
                 </div>
               </div>
             )}
             {job && !job.text && (
-              <div className="anim-pop flex items-center gap-3" style={{ animationDelay: "0.25s" }}>
-                <Orb3D color={provider.color} busy className="h-16 w-16" />
-                {job.kind === "compress" ? <span className="shimmer text-sm">Compressing the chat</span> : <Status since={job.since} request={messages[messages.length - 1]?.content ?? ""} text="" />}
+              <div className="anim-pop flex items-start gap-3" style={{ animationDelay: "0.15s" }}>
+                <Orb3D color={provider.color} busy className="h-16 w-16 shrink-0" />
+                <div className="min-w-0 pt-3">
+                  {job.kind === "compress" ? (
+                    <span className="shimmer text-sm">Compressing the chat</span>
+                  ) : (
+                    <Status since={job.since} request={messages[messages.length - 1]?.content ?? ""} text="" activity={job.activity} />
+                  )}
+                </div>
               </div>
             )}
             {job && (
