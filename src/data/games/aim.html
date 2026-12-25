@@ -1,0 +1,38 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Aim Trainer</title><style>*{box-sizing:border-box;margin:0}html,body{height:100%;overflow:hidden}
+body{font:600 15px/1.4 system-ui,"Segoe UI",Roboto,sans-serif;color:#eaf2ff;background:radial-gradient(1200px 700px at 50% -10%,#1b2a55 0%,#0a0f22 55%,#05070f 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;user-select:none;-webkit-user-select:none;touch-action:none}
+.hud{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.pill{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(8px);padding:6px 14px;border-radius:999px;font-size:13px;opacity:.95}
+.pill b{font-size:16px;margin-left:6px}
+.ov{position:fixed;inset:0;display:grid;place-items:center;background:rgba(5,7,15,.64);backdrop-filter:blur(6px);text-align:center;z-index:5;transition:opacity .3s;padding:20px}
+.ov.h{opacity:0;pointer-events:none}
+.ov h1{font-size:36px;letter-spacing:-.02em;margin-bottom:6px}
+.ov p{opacity:.72;margin-bottom:20px;max-width:320px;margin-inline:auto}
+.btn{border:0;cursor:pointer;color:#06210f;background:linear-gradient(135deg,#6ee7b7,#22d3ee);padding:12px 30px;border-radius:999px;font-weight:800;font-size:15px;font-family:inherit;box-shadow:0 10px 30px -8px #22d3ee;transition:transform .15s}
+.btn:hover{transform:translateY(-2px) scale(1.04)}
+#area{position:relative;width:min(94vw,720px);height:min(calc(100vh - 150px),470px);border-radius:24px;background:radial-gradient(600px 300px at 50% 0,rgba(52,211,153,.14),transparent),linear-gradient(rgba(255,255,255,.04) 1px,transparent 1px) 0 0/40px 40px,linear-gradient(90deg,rgba(255,255,255,.04) 1px,transparent 1px) 0 0/40px 40px,#07131a;border:1px solid rgba(255,255,255,.12);overflow:hidden;cursor:crosshair;box-shadow:0 30px 80px -30px rgba(52,211,153,.4)}
+.tg{position:absolute;width:66px;height:66px;margin:-33px 0 0 -33px;border-radius:50%;background:radial-gradient(circle,#fff 0 12%,#10b981 13% 34%,#fff 35% 50%,#10b981 51% 100%);box-shadow:0 0 26px rgba(16,185,129,.8);animation:sh var(--l) linear forwards;cursor:crosshair}
+@keyframes sh{from{scale:1}to{scale:.12;opacity:.35}}
+.rg{position:absolute;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;border:3px solid #6ee7b7;pointer-events:none;animation:rg .45s ease-out forwards}@keyframes rg{to{scale:3;opacity:0}}
+.pt{position:absolute;pointer-events:none;font-weight:900;color:#a7f3d0;animation:pu .7s ease-out forwards;text-shadow:0 2px 8px #000}@keyframes pu{to{transform:translateY(-40px);opacity:0}}</style></head><body>
+<div class=hud><div class=pill>Time<b id=tm>30</b></div><div class=pill>Score<b id=sc>0</b></div><div class=pill>Combo<b id=cb>×1</b></div><div class=pill>Best<b id=bs>0</b></div></div>
+<div id=area></div>
+<div class=ov id=ov><div><h1 id=t>🎯 Aim Trainer</h1><p id=m>30 seconds. Hit the targets before they vanish. The faster, the more points.</p><button class=btn id=go>Start</button></div></div>
+<script>
+const $=id=>document.getElementById(id);
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const ar=$('area');let best=+store.get("aim")||0,run=false,score=0,hits=0,clicks=0,streak=0,tLeft=30,t0,sp,timer;$('bs').textContent=best;
+const combo=()=>Math.min(5,1+Math.floor(streak/3));
+function ui(){$('sc').textContent=score;$('cb').textContent='×'+combo();$('tm').textContent=Math.ceil(tLeft)}
+function fx(cls,px,py,txt){const e=document.createElement('div');e.className=cls;e.style.left=px+'px';e.style.top=py+'px';if(txt)e.textContent=txt;ar.appendChild(e);setTimeout(()=>e.remove(),800)}
+function spawn(){if(!run)return;if(ar.querySelectorAll('.tg').length<4){const el=document.createElement('div'),life=Math.max(.85,1.5-(30-tLeft)*.02);el.className='tg';el.style.setProperty('--l',life+'s');
+  el.style.left=45+Math.random()*(ar.clientWidth-90)+'px';el.style.top=45+Math.random()*(ar.clientHeight-90)+'px';const born=performance.now();
+  el.addEventListener('pointerdown',e=>{e.stopPropagation();if(!run)return;const age=(performance.now()-born)/1000/life;clicks++;hits++;streak++;const p=(10+Math.round(40*(1-age)))*combo();score+=p;fx('rg',parseFloat(el.style.left),parseFloat(el.style.top));fx('pt',parseFloat(el.style.left)-10,parseFloat(el.style.top)-30,'+'+p);el.remove();ui()});
+  el.addEventListener('animationend',()=>{if(el.isConnected){el.remove();streak=0;ui()}});ar.appendChild(el)}
+ sp=setTimeout(spawn,Math.max(320,780-(30-tLeft)*13))}
+ar.addEventListener('pointerdown',()=>{if(run){clicks++;streak=0;ui()}});
+function start(){ar.innerHTML='';score=hits=clicks=streak=0;tLeft=30;run=true;t0=performance.now();ui();$('ov').classList.add('h');spawn();clearInterval(timer);
+ timer=setInterval(()=>{tLeft=Math.max(0,30-(performance.now()-t0)/1000);ui();if(tLeft<=0)end()},100)}
+function end(){run=false;clearInterval(timer);clearTimeout(sp);ar.innerHTML='';if(score>best){best=score;store.set('aim',best);$('bs').textContent=best}
+ $('t').textContent="Time's up";$('m').textContent='Score: '+score+' · hits '+hits+' · accuracy '+(clicks?Math.round(hits/clicks*100):0)+'%';$('go').textContent='Again';$('ov').classList.remove('h')}
+$('go').onclick=start;ui();
+</script></body></html>

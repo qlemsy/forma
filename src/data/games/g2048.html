@@ -1,0 +1,47 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>2048</title><style>*{box-sizing:border-box;margin:0}html,body{height:100%;overflow:hidden}
+body{font:600 15px/1.4 system-ui,"Segoe UI",Roboto,sans-serif;color:#eaf2ff;background:radial-gradient(1200px 700px at 50% -10%,#1b2a55 0%,#0a0f22 55%,#05070f 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;user-select:none;-webkit-user-select:none;touch-action:none}
+.hud{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.pill{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(8px);padding:6px 14px;border-radius:999px;font-size:13px;opacity:.95}
+.pill b{font-size:16px;margin-left:6px}
+.ov{position:fixed;inset:0;display:grid;place-items:center;background:rgba(5,7,15,.64);backdrop-filter:blur(6px);text-align:center;z-index:5;transition:opacity .3s;padding:20px}
+.ov.h{opacity:0;pointer-events:none}
+.ov h1{font-size:36px;letter-spacing:-.02em;margin-bottom:6px}
+.ov p{opacity:.72;margin-bottom:20px;max-width:320px;margin-inline:auto}
+.btn{border:0;cursor:pointer;color:#06210f;background:linear-gradient(135deg,#6ee7b7,#22d3ee);padding:12px 30px;border-radius:999px;font-weight:800;font-size:15px;font-family:inherit;box-shadow:0 10px 30px -8px #22d3ee;transition:transform .15s}
+.btn:hover{transform:translateY(-2px) scale(1.04)}
+.bd{--g:12px;position:relative;width:min(92vw,400px,calc(100vh - 190px));aspect-ratio:1;background:rgba(255,255,255,.06);border-radius:22px;border:1px solid rgba(255,255,255,.12);container-type:inline-size;box-shadow:0 30px 80px -30px rgba(99,102,241,.5)}
+.grid,.tl{position:absolute;inset:var(--g)}.grid{display:grid;grid-template:repeat(4,1fr)/repeat(4,1fr);gap:var(--g)}.grid i{background:rgba(255,255,255,.06);border-radius:14px}
+.t{position:absolute;left:0;top:0;width:calc((100% - 3*var(--g))/4);height:calc((100% - 3*var(--g))/4);transform:translate(calc(var(--c)*(100% + var(--g))),calc(var(--r)*(100% + var(--g))));transition:transform .12s ease-out;border-radius:14px;display:grid;place-items:center;font-weight:900;font-size:8cqw;color:#fff;text-shadow:0 2px 6px rgba(0,0,0,.3)}
+.t[data-d="3"]{font-size:6.6cqw}.t[data-d="4"]{font-size:5.4cqw}
+.t.new{animation:ni .2s}.t.pop{animation:pp .18s}@keyframes ni{from{scale:0}to{scale:1}}@keyframes pp{50%{scale:1.1}}</style></head><body>
+<div class=hud><div class=pill>Score<b id=sc>0</b></div><div class=pill>Best<b id=bs>0</b></div></div>
+<div class=bd><div class=grid><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class=tl id=tl></div></div>
+<div style="opacity:.55;font-size:13px">Arrows, WASD or swipe</div>
+<div class="ov h" id=ov><div><h1 id=t></h1><p id=m></p><button class=btn id=go>New game</button></div></div>
+<script>
+const $=id=>document.getElementById(id);
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+let tiles,score,best=+store.get('2048')||0,over,won,busy;const tl=$('tl');$('bs').textContent=best;
+function paint(t){const h=(Math.log2(t.v)*37+190)%360;t.el.textContent=t.v;t.el.style.background=`linear-gradient(145deg,hsl(${h} 85% 62%),hsl(${h+28} 85% 46%))`;t.el.style.boxShadow=t.v>=128?`0 0 ${Math.min(34,8+Math.log2(t.v)*2)}px hsl(${h} 90% 60% / .7)`:'none';t.el.dataset.d=String(t.v).length}
+function place(t){t.el.style.setProperty('--r',t.r);t.el.style.setProperty('--c',t.c)}
+function mk(v,r,c,nw){const el=document.createElement('div');el.className='t'+(nw?' new':'');tl.appendChild(el);const t={v,r,c,el,m:false,into:null};paint(t);place(t);tiles.push(t)}
+function grid(){const g=Array.from({length:4},()=>Array(4).fill(null));tiles.forEach(t=>g[t.r][t.c]=t);return g}
+function add(){const g=grid(),e=[];for(let r=0;r<4;r++)for(let c=0;c<4;c++)if(!g[r][c])e.push([r,c]);if(!e.length)return;const[r,c]=e[Math.random()*e.length|0];mk(Math.random()<.9?2:4,r,c,true)}
+function can(){const g=grid();for(let r=0;r<4;r++)for(let c=0;c<4;c++){if(!g[r][c])return true;if(c<3&&(!g[r][c+1]||g[r][c+1].v===g[r][c].v))return true;if(r<3&&(!g[r+1][c]||g[r+1][c].v===g[r][c].v))return true}return false}
+function upd(){$('sc').textContent=score;if(score>best){best=score;store.set('2048',best);$('bs').textContent=best}}
+function msg(a,b){$('t').textContent=a;$('m').textContent=b;$('ov').classList.remove('h')}
+function move(dr,dc){if(over||busy)return;const g=grid(),ord=[0,1,2,3];if(dr+dc>0)ord.reverse();let moved=false;tiles.forEach(t=>{t.m=false;t.into=null});
+ for(const i of ord)for(const j of ord){const r=dr?i:j,c=dr?j:i,t=g[r][c];if(!t)continue;let nr=r,nc=c;
+  for(;;){const rr=nr+dr,cc=nc+dc;if(rr<0||rr>3||cc<0||cc>3)break;const o=g[rr][cc];if(!o){nr=rr;nc=cc;continue}if(o.v===t.v&&!o.m){nr=rr;nc=cc;t.into=o;o.m=true}break}
+  if(nr!==r||nc!==c){g[r][c]=null;if(!t.into)g[nr][nc]=t;t.r=nr;t.c=nc;place(t);moved=true}}
+ if(!moved)return;busy=true;
+ setTimeout(()=>{tiles=tiles.filter(t=>{if(!t.into)return true;const o=t.into;o.v*=2;score+=o.v;paint(o);o.el.classList.remove('pop');void o.el.offsetWidth;o.el.classList.add('pop');t.el.remove();
+   if(o.v===2048&&!won){won=true;msg('🎉 2048!','You reached 2048. You can keep going.')}return false});
+  add();upd();busy=false;if(!can()){over=true;msg('Game over','Score: '+score)}},130)}
+function start(){tl.innerHTML='';tiles=[];score=0;over=won=busy=false;add();add();upd();$('ov').classList.add('h')}
+const K={ArrowUp:[-1,0],w:[-1,0],ArrowDown:[1,0],s:[1,0],ArrowLeft:[0,-1],a:[0,-1],ArrowRight:[0,1],d:[0,1]};
+addEventListener('keydown',e=>{const k=K[e.key]||K[e.key.toLowerCase()];if(k){e.preventDefault();move(k[0],k[1])}});
+let sx,sy;addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY},{passive:true});
+addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;if(Math.max(Math.abs(dx),Math.abs(dy))<24)return;Math.abs(dx)>Math.abs(dy)?move(0,Math.sign(dx)):move(Math.sign(dy),0)});
+$('go').onclick=start;start();
+</script></body></html>

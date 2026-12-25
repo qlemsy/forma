@@ -1,0 +1,57 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Breakout</title><style>*{box-sizing:border-box;margin:0}html,body{height:100%;overflow:hidden}
+body{font:600 15px/1.4 system-ui,"Segoe UI",Roboto,sans-serif;color:#eaf2ff;background:radial-gradient(1200px 700px at 50% -10%,#1b2a55 0%,#0a0f22 55%,#05070f 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;user-select:none;-webkit-user-select:none;touch-action:none}
+.hud{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.pill{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(8px);padding:6px 14px;border-radius:999px;font-size:13px;opacity:.95}
+.pill b{font-size:16px;margin-left:6px}
+.ov{position:fixed;inset:0;display:grid;place-items:center;background:rgba(5,7,15,.64);backdrop-filter:blur(6px);text-align:center;z-index:5;transition:opacity .3s;padding:20px}
+.ov.h{opacity:0;pointer-events:none}
+.ov h1{font-size:36px;letter-spacing:-.02em;margin-bottom:6px}
+.ov p{opacity:.72;margin-bottom:20px;max-width:320px;margin-inline:auto}
+.btn{border:0;cursor:pointer;color:#06210f;background:linear-gradient(135deg,#6ee7b7,#22d3ee);padding:12px 30px;border-radius:999px;font-weight:800;font-size:15px;font-family:inherit;box-shadow:0 10px 30px -8px #22d3ee;transition:transform .15s}
+.btn:hover{transform:translateY(-2px) scale(1.04)}
+canvas{border-radius:22px;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 30px 80px -24px rgba(244,63,94,.45);background:#0a0716;touch-action:none}body{background:radial-gradient(900px 600px at 50% 0,#3b0a3a,#0a0716 70%)}</style></head><body>
+<div class=hud><div class=pill>Score<b id=sc>0</b></div><div class=pill>Lives<b id=lv>3</b></div><div class=pill>Level<b id=lvl>1</b></div></div><canvas id=c></canvas>
+<div class=ov id=ov><div><h1 id=t>🧱 Breakout</h1><p id=m>Mouse, finger or arrows move the paddle. Click or Space launches the ball.</p><button class=btn id=go>Play</button></div></div>
+<script>
+const $=id=>document.getElementById(id);
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const cv=$('c'),x=cv.getContext('2d'),W=480,H=600,COLS=8,BW=(W-40-7*6)/COLS,BH=22;
+function fit(){const s=Math.min(innerWidth-20,(innerHeight-90)*W/H,520),d=devicePixelRatio||1;cv.style.width=s+'px';cv.style.height=s*H/W+'px';cv.width=W*d;cv.height=H*d;x.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',fit);fit();
+let pad,ball,bricks,parts,trail,score,lives,level,state='idle',last=0,keys={},tx=W/2;
+const col=r=>`hsl(${340-r*48} 90% 60%)`;
+function build(){bricks=[];const rows=Math.min(8,4+level);for(let r=0;r<rows;r++)for(let c=0;c<COLS;c++)bricks.push({x:20+c*(BW+6),y:70+r*(BH+6),r,hp:1})}
+function sp(){return 5+level*.45}
+function serve(){pad={x:W/2,w:Math.max(64,96-level*4),h:14};ball={x:W/2,y:H-62,vx:0,vy:0,r:7,st:true};trail=[];tx=W/2}
+function launch(){if(state!=='play'||!ball.st)return;ball.st=false;const a=-Math.PI/2+(Math.random()-.5)*.6;ball.vx=Math.cos(a)*sp();ball.vy=Math.sin(a)*sp()}
+function ui(){$('sc').textContent=score;$('lv').textContent=lives;$('lvl').textContent=level}
+function start(){score=0;lives=3;level=1;parts=[];build();serve();state='play';ui();$('ov').classList.add('h')}
+function end(win){state='over';$('t').textContent='Game over';$('m').textContent='Score: '+score+' · level '+level;$('go').textContent='Again';$('ov').classList.remove('h')}
+function boom(px,py,c){for(let i=0;i<10;i++){const a=Math.random()*6.28,v=1+Math.random()*3;parts.push({x:px,y:py,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:1,c})}}
+function step(d){
+ if(keys.ArrowLeft||keys.a)tx-=9*d;if(keys.ArrowRight||keys.d)tx+=9*d;tx=Math.max(pad.w/2,Math.min(W-pad.w/2,tx));pad.x+=(tx-pad.x)*Math.min(1,.4*d);
+ if(ball.st){ball.x=pad.x;ball.y=H-62;return}
+ trail.push({x:ball.x,y:ball.y});if(trail.length>12)trail.shift();
+ ball.x+=ball.vx*d;ball.y+=ball.vy*d;
+ if(ball.x<ball.r){ball.x=ball.r;ball.vx=Math.abs(ball.vx)}if(ball.x>W-ball.r){ball.x=W-ball.r;ball.vx=-Math.abs(ball.vx)}if(ball.y<ball.r){ball.y=ball.r;ball.vy=Math.abs(ball.vy)}
+ const py=H-48;if(ball.vy>0&&ball.y+ball.r>=py&&ball.y-ball.r<=py+pad.h&&Math.abs(ball.x-pad.x)<=pad.w/2+ball.r){const o=(ball.x-pad.x)/(pad.w/2),a=-Math.PI/2+o*1.05,s=Math.min(sp()+score/900,11);ball.vx=Math.cos(a)*s;ball.vy=Math.sin(a)*s;ball.y=py-ball.r}
+ for(const b of bricks){if(b.dead)continue;if(ball.x+ball.r>b.x&&ball.x-ball.r<b.x+BW&&ball.y+ball.r>b.y&&ball.y-ball.r<b.y+BH){
+  const ox=Math.min(ball.x+ball.r-b.x,b.x+BW-(ball.x-ball.r)),oy=Math.min(ball.y+ball.r-b.y,b.y+BH-(ball.y-ball.r));if(ox<oy)ball.vx*=-1;else ball.vy*=-1;
+  b.dead=true;score+=10*(1+Math.floor(b.r/2));boom(b.x+BW/2,b.y+BH/2,col(b.r));ui();break}}
+ bricks=bricks.filter(b=>!b.dead);
+ if(!bricks.length){level++;build();serve();ui()}
+ if(ball.y>H+20){lives--;ui();if(lives<=0)end();else serve()}}
+function draw(){x.clearRect(0,0,W,H);const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#150c2a');g.addColorStop(1,'#0a0716');x.fillStyle=g;x.fillRect(0,0,W,H);
+ x.fillStyle='rgba(255,255,255,.04)';for(let i=0;i<W;i+=40)x.fillRect(i,0,1,H);for(let j=0;j<H;j+=40)x.fillRect(0,j,W,1);
+ if(!bricks)return;for(const b of bricks){const c=col(b.r);x.shadowColor=c;x.shadowBlur=12;const gg=x.createLinearGradient(0,b.y,0,b.y+BH);gg.addColorStop(0,c);gg.addColorStop(1,`hsl(${340-b.r*48} 80% 42%)`);x.fillStyle=gg;x.beginPath();x.roundRect(b.x,b.y,BW,BH,6);x.fill()}
+ x.shadowBlur=0;parts=parts.filter(p=>p.l>0);for(const p of parts){p.x+=p.vx;p.y+=p.vy;p.vy+=.08;p.l-=.035;x.globalAlpha=p.l;x.fillStyle=p.c;x.fillRect(p.x-2,p.y-2,4,4)}x.globalAlpha=1;
+ if(pad){x.shadowColor='#38bdf8';x.shadowBlur=18;const pg=x.createLinearGradient(0,H-48,0,H-34);pg.addColorStop(0,'#7dd3fc');pg.addColorStop(1,'#2563eb');x.fillStyle=pg;x.beginPath();x.roundRect(pad.x-pad.w/2,H-48,pad.w,pad.h,8);x.fill();
+  x.shadowBlur=0;trail.forEach((p,i)=>{x.globalAlpha=i/trail.length*.35;x.fillStyle='#fff';x.beginPath();x.arc(p.x,p.y,ball.r*(i/trail.length),0,6.28);x.fill()});x.globalAlpha=1;
+  x.shadowColor='#fff';x.shadowBlur=16;x.fillStyle='#fff';x.beginPath();x.arc(ball.x,ball.y,ball.r,0,6.28);x.fill();x.shadowBlur=0;
+  if(ball.st&&state==='play'){x.fillStyle='rgba(255,255,255,.8)';x.font='700 14px system-ui';x.textAlign='center';x.fillText('Click or Space to launch',W/2,H-90)}}}
+function frame(n){requestAnimationFrame(frame);const d=Math.min(2.4,(n-(last||n))/16.667);last=n;if(state==='play')step(d);draw()}
+cv.addEventListener('pointermove',e=>{const r=cv.getBoundingClientRect();tx=(e.clientX-r.left)/r.width*W});
+cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect();tx=(e.clientX-r.left)/r.width*W;launch()});
+addEventListener('keydown',e=>{keys[e.key]=true;if(e.key===' '){e.preventDefault();launch()}if(e.key.startsWith('Arrow'))e.preventDefault()});addEventListener('keyup',e=>keys[e.key]=false);
+$('go').onclick=start;level=1;parts=[];bricks=[];build();serve();requestAnimationFrame(frame);
+</script></body></html>
