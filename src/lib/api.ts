@@ -73,7 +73,7 @@ async function post(name: string, url: string, headers: Record<string, string>, 
     /* not json */
   }
   const msg = data?.error?.message ?? data?.error ?? data?.message ?? raw.slice(0, 200);
-  throw new Error(friendlyError(res.status, name, typeof msg === "string" ? msg : JSON.stringify(msg)));
+  throw Object.assign(new Error(friendlyError(res.status, name, typeof msg === "string" ? msg : JSON.stringify(msg))), { status: res.status });
 }
 
 const binary = (m: Msg) => (m.files ?? []).filter((f) => f.data);

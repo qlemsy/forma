@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { callModel, type Result } from "./api";
+import type { Result } from "./api";
+import { callWithFallback } from "./fallback";
 import type { Attachment } from "./files";
 import { PROVIDERS, type Model } from "./models";
 import { chatsStore, keysStore, recordUsage, type ChatMsg } from "./store";
@@ -176,15 +177,14 @@ export async function generateCode(chatId: string, prompt: string, files: Attach
   update(chatId, { kind: "code", input: requestTokens(history), prompt, partial: "", status: "", image: undefined, error: undefined, running: true, since, abort });
   let partial = "";
   let timer = 0;
+  let used = model;
   const finish = (reply: string, usage?: Result) => {
     const html = cleanGameHtml(reply);
-    append(chatId, [user, { role: "assistant", content: html ? "```html\n" + html + "\n```" : reply, ts: Date.now(), ms: Date.now() - since, model: model.name, usage: usage && toUsage(usage) }]);
+    append(chatId, [user, { role: "assistant", content: html ? "```html\n" + html + "\n```" : reply, ts: Date.now(), ms: Date.now() - since, model: used.name, usage: usage && toUsage(usage) }]);
   };
   try {
-    const res = await callModel(
+    const res = await callWithFallback(
       model,
-      provider,
-      key,
       history,
       abort.signal,
       (full) => {
@@ -196,12 +196,14 @@ export async function generateCode(chatId: string, prompt: string, files: Attach
       },
       project,
     );
-    recordUsage(model.id, res, res.limits);
+    used = res.model;
+    recordUsage(used.id, res, res.limits);
     finish(res.text, res);
     update(chatId, { running: false });
   } catch (e) {
+    used = (e as { model?: Model }).model ?? model;
     const spent = (e as { usage?: Result }).usage;
-    if (spent) recordUsage(model.id, spent, spent.limits);
+    if (spent) recordUsage(used.id, spent, spent.limits);
     if (partial) finish(partial, spent);
     const error = abort.signal.aborted ? undefined : e instanceof TypeError ? "Network error. Check your connection." : (e as Error).message;
     update(chatId, { running: false, error });

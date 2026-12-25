@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { callModel, type Result } from "./api";
+import { callWithFallback } from "./fallback";
 import { withText } from "./files";
 import { PROVIDERS, type Model } from "./models";
 import { splitReply, type CodeFile } from "./project";
@@ -50,7 +51,7 @@ async function ask(model: Model, history: ReturnType<typeof contextOf>, abort: A
 }
 
 /** Streams one reply for any thread and hands the finished messages to `add`. */
-export async function run(key: string, model: Model, history: ReturnType<typeof contextOf>, add: (msg: ChatMsg) => void) {
+export async function run(key: string, model: Model, history: ReturnType<typeof contextOf>, add: (msg: ChatMsg) => void, fallback = false) {
   if (jobs[key]) return;
   const abort = new AbortController();
   const since = Date.now();
@@ -58,20 +59,34 @@ export async function run(key: string, model: Model, history: ReturnType<typeof 
   set(key, { kind: "reply", text: "", since, input, abort });
   let partial = "";
   let timer = 0;
+  let used = model;
   const answer = (content: string, usage?: Result) =>
-    add({ role: "assistant", content, ts: Date.now(), ms: Date.now() - since, model: model.name, usage: usage && toUsage(usage) });
+    add({ role: "assistant", content, ts: Date.now(), ms: Date.now() - since, model: used.name, usage: usage && toUsage(usage) });
   try {
-    const res = await ask(model, history, abort, (full) => {
+    const show = (full: string) => {
       partial = full;
       timer ||= window.setTimeout(() => {
         timer = 0;
         set(key, { kind: "reply", text: partial, since, input, abort });
       }, 80);
-    });
+    };
+    let res: Result;
+    if (fallback) {
+      const got = await callWithFallback(model, history, abort.signal, show);
+      used = got.model;
+      res = got;
+      recordUsage(used.id, res, res.limits);
+    } else res = await ask(model, history, abort, show);
     answer(res.text, res);
   } catch (e) {
+    const failed = (e as { model?: typeof model }).model;
+    if (failed) {
+      used = failed;
+      const spent = (e as { usage?: Result }).usage;
+      if (spent) recordUsage(used.id, spent, spent.limits);
+    }
     if (partial) answer(partial, (e as { usage?: Result }).usage);
-    if ((e as Error).name !== "AbortError") add({ role: "assistant", content: `Error: ${failure(e)}`, ts: Date.now(), model: model.name, error: true });
+    if ((e as Error).name !== "AbortError") add({ role: "assistant", content: `Error: ${failure(e)}`, ts: Date.now(), model: used.name, error: true });
   } finally {
     clearTimeout(timer);
     set(key);
@@ -82,7 +97,7 @@ export const stop = (key: string) => jobs[key]?.abort.abort();
 
 export function replyTo(chatId: string, model: Model) {
   const chat = chatsStore.get().find((c) => c.id === chatId);
-  if (chat) run(chatId, model, contextOf(chat), (msg) => push(chatId, msg));
+  if (chat) run(chatId, model, contextOf(chat), (msg) => push(chatId, msg), true);
 }
 
 /** Index of the last user message: everything before it can be cleared or compressed. */
