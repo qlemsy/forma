@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, ExternalLink, Eye, EyeOff, KeyRound, ShieldCheck, Trash2, X } from "lucide-react";
 import { PROVIDERS, findModel } from "../lib/models";
-import { isProxiedProvider } from "../lib/proxy";
 import { KeyTest } from "./KeyTest";
 import { customModelsStore, dayLeft, fmtNum, keysStore, modelUsageStore, money, useStore } from "../lib/store";
 
@@ -57,20 +56,6 @@ export function ModelPanel({ modelId, onClose }: { modelId: string; onClose: () 
           </button>
         </div>
 
-        {isProxiedProvider(provider.id) ? (
-          <div className="mt-5 rounded-xl border border-line bg-card p-3.5">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-sm font-medium">{provider.name} (Server proxy)</span>
-              <span className="flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-xs text-accent">
-                <ShieldCheck size={12} /> key on server
-              </span>
-            </div>
-            <p className="text-xs leading-relaxed text-mute">
-              Requests go through <code className="rounded bg-line px-1 font-mono text-[11px] text-ink">/api/chat</code>. Your Gemini API key lives only in server <code className="rounded bg-line px-1 font-mono text-[11px] text-ink">.env</code> (<code className="rounded bg-line px-1 font-mono text-[11px] text-ink">GEMINI_API_KEY</code>) and is never sent to the browser.
-            </p>
-            <KeyTest providerId={provider.id} value="proxy" />
-          </div>
-        ) : (
         <div className="mt-5 rounded-xl border border-line bg-card p-3.5">
           <div className="mb-2 flex items-center justify-between">
             <label className="text-sm font-medium">API key {provider.name}</label>
@@ -134,7 +119,6 @@ export function ModelPanel({ modelId, onClose }: { modelId: string; onClose: () 
             </a>
           </div>
         </div>
-        )}
 
         <div className="mt-4 grid grid-cols-2 gap-2.5">
           <Cell label="Context" value={known ? fmtNum(model.ctx) + " " + "tokens" : "—"} />

@@ -9,7 +9,6 @@ import { CopyButton } from "../lib/markdown";
 import { run, stop, useChatJob } from "../lib/chatJobs";
 import { ACCEPT, MAX_FILES, readAttachment, type Attachment } from "../lib/files";
 import { allModels, findModel, PROVIDERS, type Model } from "../lib/models";
-import { hasProviderAccess } from "../lib/proxy";
 import { chatsStore, createStore, customModelsStore, dayLeft, keysStore, modelUsageStore, settingsStore, uid, useStore, type ChatMsg } from "../lib/store";
 import { contextOf, count, est, inputCost, overBudget, requestTokens, usageLabel } from "../lib/usage";
 import { download } from "./Templates";
@@ -29,7 +28,7 @@ const slot = (model: string): Slot => ({ id: uid(), model, messages: [] });
 /** Starts with models that already have a key. */
 function starters() {
   const keys = keysStore.get();
-  const ready = [...DEFAULTS, settingsStore.get().model].filter((id) => hasProviderAccess(id.split("/")[0], keys));
+  const ready = [...DEFAULTS, settingsStore.get().model].filter((id) => keys[id.split("/")[0]]);
   return [...new Set([...ready, ...DEFAULTS])].slice(0, 2).map(slot);
 }
 
@@ -81,7 +80,7 @@ export function Arena({ onOpenModel, onOpenChat }: Props) {
     let total = 0;
     for (const s of slots) {
       const model = findModel(s.model, custom);
-      if (!hasProviderAccess(model.provider, keys)) {
+      if (!keys[model.provider]) {
         setNotice(`Add your ${PROVIDERS[model.provider].name} API key to compare ${model.name}.`);
         return onOpenModel(model.id);
       }
@@ -312,7 +311,7 @@ function Column({ data, fastest, cheapest, removable, onRemove, onKeep, onOpenMo
             </optgroup>
           ))}
         </select>
-        {!hasProviderAccess(model.provider, keys) && (
+        {!keys[model.provider] && (
           <button onClick={() => onOpenModel(model.id)} className="whitespace-nowrap rounded bg-amber-500/15 px-1.5 text-[10px] text-amber-400">
             key needed
           </button>

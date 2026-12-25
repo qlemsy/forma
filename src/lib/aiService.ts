@@ -5,7 +5,6 @@ import { reduceApiEvent } from "./chatJobs";
 import { callWithFallback } from "./fallback";
 import type { Attachment } from "./files";
 import { PROVIDERS, type Model } from "./models";
-import { hasProviderAccess } from "./proxy";
 import { chatsStore, keysStore, recordUsage, type ChatMsg } from "./store";
 import { requestTokens, toUsage } from "./usage";
 
@@ -16,11 +15,12 @@ export function friendlyError(status: number, provider: string, detail = "") {
     : status === 403 ? `${provider} denied access. Check the key permissions and your balance.`
     : status === 404 && /data policy|privacy/i.test(detail) ? "OpenRouter blocks free models until you allow them at openrouter.ai/settings/privacy."
     : status === 404 ? "This model is not available. Pick another one."
+    : status === 405 ? "This server does not accept POST requests here."
     : status === 413 ? "This request is too large for this model's free limit. Start a new chat, compress it, or pick a model with a bigger limit."
     : status === 429 ? "Too many requests or the free limit is used up. Wait a little or pick another model."
     : status >= 500 ? "The model is overloaded or unavailable. Try again in a minute or pick another one."
     : "The request failed.";
-  return detail ? `${text} (${status}: ${detail.slice(0, 200)})` : `${text} (${status})`;
+  return detail ? `${text} (${status}: ${detail.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200)})` : `${text} (${status})`;
 }
 
 /** Returns the HTML document from a model reply, or null when the reply holds no code. */
@@ -171,8 +171,8 @@ export function codeHistory(messages: ChatMsg[]) {
 export async function generateCode(chatId: string, prompt: string, files: Attachment[], model: Model) {
   const chat = chatsStore.get().find((c) => c.id === chatId);
   const provider = PROVIDERS[model.provider];
-  const hasAccess = hasProviderAccess(provider.id, keysStore.get());
-  if (!chat?.project || !hasAccess || jobs[chatId]?.running) return;
+  const key = keysStore.get()[provider.id];
+  if (!chat?.project || !key || jobs[chatId]?.running) return;
   const project = chat.project.kind === "3D model" ? { ...chat.project, kind: "Game" as const } : chat.project;
   const user: ChatMsg = { role: "user", content: prompt, ts: Date.now(), files: files.length ? files : undefined };
   const abort = new AbortController();

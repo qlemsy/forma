@@ -1,7 +1,6 @@
 import { withText, type Attachment } from "./files";
 import { friendlyError } from "./aiService";
 import { adaptPrompt, buildPrompt, isSimplePrompt, withRules } from "./prompt";
-import { CHAT_API_URL } from "./proxy";
 import { readSSE } from "./stream";
 import type { Kind, Model, Provider } from "./models";
 import { settingsStore, type Project, type ProviderLimits, type Usage } from "./store";
@@ -368,14 +367,12 @@ export async function callModel(
         }),
       );
     } else {
-      // Gemini requests always go through the backend proxy so no API key or googleapis.com call ever hits the browser.
       const sendGemini = (thinkingConfig?: Record<string, unknown>) =>
         post(
           provider.name,
-          CHAT_API_URL,
-          {},
+          `${provider.baseUrl}/models/${model.api}:streamGenerateContent?alt=sse`,
+          { "x-goog-api-key": key },
           {
-            model: model.api,
             systemInstruction: { parts: [{ text: system }] },
             contents: msgs.map((x) => ({
               role: x.role === "assistant" ? "model" : "user",

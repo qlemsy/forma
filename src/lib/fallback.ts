@@ -1,6 +1,5 @@
 import { callModel, type ApiEvent, type Msg, type Result } from "./api";
 import { allModels, PROVIDERS, type Model } from "./models";
-import { hasProviderAccess } from "./proxy";
 import { customModelsStore, keysStore, type Project } from "./store";
 
 const BUSY = [404, 429, 500, 502, 503, 504, 529];
@@ -42,7 +41,7 @@ function backups(chosen: Model, msgs: Msg[]) {
     .filter(
       (m) =>
         m.id !== chosen.id &&
-        hasProviderAccess(m.provider, keys) &&
+        keys[m.provider] &&
         !m.custom &&
         !m.tags.includes("tiny") &&
         (m.free || (!chosen.free && m.priceIn <= chosen.priceIn && m.priceOut <= chosen.priceOut)) &&
@@ -99,7 +98,7 @@ export async function callWithFallback(
       const res = await callModel(
         model,
         provider,
-        keysStore.get()[provider.id] ?? "",
+        keysStore.get()[provider.id],
         msgs,
         signal,
         (full) => {

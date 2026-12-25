@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Plus, Search } from "lucide-react";
 import { BUILD_IDS, FREE_IDS, GAME_IDS, PROVIDERS, allModels, customModel, findModel } from "../lib/models";
-import { hasProviderAccess, isProxiedProvider } from "../lib/proxy";
 import { customModelsStore, keysStore, settingsStore, useStore } from "../lib/store";
 
 const SCOPE_KEY = { chat: "model", build: "buildModel", game: "gameModel" } as const;
@@ -62,7 +61,7 @@ export function ModelPill({ onOpenModel, scope = "chat" }: { onOpenModel: (id: s
       >
         <span className="h-2 w-2 rounded-full" style={{ background: PROVIDERS[current.provider].color }} />
         <span className="max-w-[160px] truncate">{current.name}</span>
-        {!hasProviderAccess(current.provider, keys) && <span className="rounded bg-amber-500/15 px-1.5 text-[10px] whitespace-nowrap text-amber-400">key needed</span>}
+        {!keys[current.provider] && <span className="rounded bg-amber-500/15 px-1.5 text-[10px] whitespace-nowrap text-amber-400">key needed</span>}
         <ChevronDown size={14} className={`text-mute transition ${open ? "rotate-180" : ""}`} />
       </button>
 
@@ -91,10 +90,8 @@ export function ModelPill({ onOpenModel, scope = "chat" }: { onOpenModel: (id: s
                 <div className="flex items-center gap-2 px-2 pb-1 pt-2 text-[11px] uppercase tracking-wide text-mute">
                   <span className="h-1.5 w-1.5 rounded-full" style={{ background: p.color }} />
                   {p.name}
-                  {hasProviderAccess(p.id, keys) ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] normal-case text-accent">
-                      <Check size={11} /> {isProxiedProvider(p.id) ? "proxy" : ""}
-                    </span>
+                  {keys[p.id] ? (
+                    <Check size={11} className="text-accent" />
                   ) : (
                     items.some((m) => m.free) && (
                       <a href={p.keyUrl} target="_blank" rel="noreferrer" className="ml-auto normal-case text-accent hover:underline">
