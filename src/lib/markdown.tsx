@@ -112,9 +112,9 @@ export function CodeBlock({
   const canDownload = /^html$/i.test(lang);
   return (
     <div className="my-3 overflow-hidden rounded-xl border border-line bg-[#0b0b0c]">
-      <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
-        <span className="min-w-0 truncate font-mono text-xs text-mute">{name || lang || "text"}</span>
-        <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-line px-2.5 py-1.5 sm:px-3">
+        <span className="min-w-0 max-w-full truncate font-mono text-xs text-mute">{name || lang || "text"}</span>
+        <div className="flex shrink-0 flex-wrap items-center gap-0.5 sm:gap-1">
           {canDownload && !live && <DownloadZipButton html={code} />}
           {canRun(lang) && !live && (
             <button

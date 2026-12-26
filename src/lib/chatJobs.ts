@@ -122,9 +122,23 @@ async function ask(
   }
 }
 
+export interface RunOutcome {
+  ok: boolean;
+  content?: string;
+  model: Model;
+  aborted?: boolean;
+}
+
 /** Streams one reply for any thread and hands the finished messages to `add`. */
-export async function run(key: string, model: Model, history: ReturnType<typeof contextOf>, add: (msg: ChatMsg) => void, fallback = false) {
-  if (jobs[key]) return;
+export async function run(
+  key: string,
+  model: Model,
+  history: ReturnType<typeof contextOf>,
+  add: (msg: ChatMsg) => void,
+  fallback = false,
+  instructions?: string,
+): Promise<RunOutcome | undefined> {
+  if (jobs[key]) return undefined;
   const abort = new AbortController();
   const since = Date.now();
   const input = requestTokens(history);
@@ -222,9 +236,10 @@ export async function run(key: string, model: Model, history: ReturnType<typeof 
       res = got;
       recordUsage(used.id, res, res.limits);
     } else {
-      res = await ask(model, history, abort, show, undefined, onEvent);
+      res = await ask(model, history, abort, show, instructions, onEvent);
     }
     answer(res.text, res);
+    return { ok: true, content: res.text, model: used };
   } catch (e) {
     const failed = (e as { model?: typeof model }).model;
     if (failed) {
@@ -233,12 +248,14 @@ export async function run(key: string, model: Model, history: ReturnType<typeof 
       if (spent) recordUsage(used.id, spent, spent.limits);
     }
     if (partial) answer(partial, (e as { usage?: Result }).usage);
-    if ((e as Error).name !== "AbortError") {
+    const aborted = (e as Error).name === "AbortError";
+    if (!aborted) {
       const ts = Date.now();
       const errMsg = failure(e);
       saveActivity(ts, pushEvent({ ...activity, phase: "error", finishedAt: ts }, { kind: "error", label: errMsg }));
       add({ role: "assistant", content: `Error: ${errMsg}`, ts, model: used.name, error: true });
     }
+    return { ok: false, content: partial || undefined, model: used, aborted };
   } finally {
     clearTimeout(timer);
     set(key);

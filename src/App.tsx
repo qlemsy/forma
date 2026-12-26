@@ -140,7 +140,7 @@ export default function App() {
 
   return (
     <div className="flex h-dvh flex-col-reverse bg-bg text-ink md:flex-row">
-      <nav className="flex shrink-0 items-center justify-around border-t border-line bg-panel px-1 py-1.5 md:w-14 md:flex-col md:justify-start md:gap-2 md:border-r md:border-t-0 md:py-3">
+      <nav className="flex shrink-0 items-center justify-around overflow-x-auto border-t border-line bg-panel px-1 pb-[max(0.375rem,env(safe-area-inset-bottom))] pt-1.5 md:w-14 md:flex-col md:justify-start md:gap-2 md:overflow-visible md:border-r md:border-t-0 md:py-3">
         {RAIL.map(({ id, label, icon: Icon }) => (
           <Fragment key={id}>
           {id === "settings" && (
@@ -169,9 +169,16 @@ export default function App() {
         ))}
       </nav>
 
+      {showPanel && side && (
+        <div
+          aria-hidden
+          onClick={() => setSide(false)}
+          className="fixed inset-0 z-20 bg-black/50 backdrop-blur-[1px] md:hidden"
+        />
+      )}
       {showPanel && (
         <aside
-          className={`${side ? "absolute inset-y-0 left-0 z-30 flex" : "hidden"} w-64 shrink-0 flex-col border-r border-line bg-panel md:static md:flex`}
+          className={`${side ? "fixed inset-y-0 left-0 z-30 flex shadow-2xl shadow-black/60" : "hidden"} w-64 shrink-0 flex-col border-r border-line bg-panel md:static md:flex md:shadow-none`}
         >
           <div className="space-y-1 p-3">
             <button
@@ -244,7 +251,8 @@ export default function App() {
         {showPanel && (
           <button
             onClick={() => setSide((v) => !v)}
-            className="absolute left-3 top-3 z-20 rounded-lg p-1.5 text-mute transition hover:bg-line hover:text-ink md:hidden"
+            aria-label="Toggle history"
+            className="absolute left-3 top-3 z-20 rounded-lg bg-panel/80 p-1.5 text-mute backdrop-blur-sm transition hover:bg-line hover:text-ink md:hidden"
           >
             <PanelLeft size={18} />
           </button>

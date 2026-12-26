@@ -274,8 +274,8 @@ export function Studio({ chatId, onOpenModel }: { chatId: string; onOpenModel: (
                   placeholder={mode === "mesh" ? "Describe a 3D model: low-poly sword, sci-fi crate..." : game ? "Describe your game: mechanics, style, controls..." : "Describe your project: what it does, style, sections..."}
                   className="block w-full resize-none bg-transparent px-4 pt-3.5 text-base outline-none placeholder:text-mute"
                 />
-                <div className="flex items-center justify-between px-2 pb-2 pt-1">
-                  <div className="flex min-w-0 items-center gap-1">
+                <div className="flex flex-wrap items-center justify-between gap-1 px-2 pb-2 pt-1">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5 sm:gap-1">
                     <input
                       ref={picker}
                       type="file"
@@ -306,14 +306,14 @@ export function Studio({ chatId, onOpenModel }: { chatId: string; onOpenModel: (
                     )}
                   </div>
                   {running ? (
-                    <button onClick={() => job!.abort.abort()} className="grid h-8 w-8 place-items-center rounded-full bg-line text-ink transition hover:bg-hover" title="Stop">
+                    <button onClick={() => job!.abort.abort()} className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-line text-ink transition hover:bg-hover" title="Stop">
                       <Square size={13} fill="currentColor" />
                     </button>
                   ) : (
                     <button
                       onClick={send}
                       disabled={!input.trim() && !files.length}
-                      className="grid h-8 w-8 place-items-center rounded-full bg-accent text-black transition enabled:hover:scale-105 disabled:opacity-30"
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent text-black transition enabled:hover:scale-105 disabled:opacity-30"
                       title="Send"
                     >
                       <ArrowUp size={17} />

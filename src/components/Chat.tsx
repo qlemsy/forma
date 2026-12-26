@@ -3,7 +3,7 @@ import { ImportButton } from "./ImportDialog";
 import { useSlash } from "./SlashMenu";
 import { expandCommand, titleFor } from "../lib/commands";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Brain, Download, ExternalLink, FileText, Paperclip, ShieldCheck, Square, X, Zap } from "lucide-react";
+import { ArrowDown, ArrowUp, Brain, Bug, CodeXml, Download, ExternalLink, FileText, Gamepad2, Globe, Paperclip, RotateCcw, ShieldCheck, Sparkles, Square, X, Zap } from "lucide-react";
 import { DeliveryToggle, FileChips } from "./Composer";
 import { ContextPill, SpendPill } from "./Spend";
 import { VoiceButton } from "./VoiceButton";
@@ -42,6 +42,15 @@ interface Props {
   onNavigate: (page: "templates") => void;
   onPrivacy: () => void;
 }
+
+const QUICK_PROMPTS = [
+  { icon: Globe, label: "Create a landing page", prompt: "Create a modern, responsive landing page for a SaaS startup with hero, features, pricing, FAQ and working dark/light toggle in one self-contained HTML file." },
+  { icon: Gamepad2, label: "Write a game", prompt: "Build a polished, playable arcade game with HTML5 Canvas, smooth controls (keyboard + touch), score, best score, pause and restart screens." },
+  { icon: Bug, label: "Fix a bug", prompt: "Help me find and fix a bug. I will paste the code and error message next — explain the root cause briefly and give the clean fixed code." },
+  { icon: CodeXml, label: "Explain code", prompt: "Explain this code step by step in simple terms, highlight potential edge cases, and suggest one improvement:" },
+  { icon: Sparkles, label: "Build a web app", prompt: "Create a responsive task manager web app with categories, due dates, search, filters and localStorage saving in one self-contained HTML file." },
+  { icon: Zap, label: "Optimize performance", prompt: "Review this code for performance bottlenecks and suggest minimal, high-impact optimizations with before/after examples:" },
+];
 
 const FAST_CANDIDATES = [
   "groq/openai/gpt-oss-20b",
@@ -247,8 +256,8 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
           placeholder="Ask a question or describe what to build. Type / for commands"
           className="block w-full resize-none bg-transparent px-4 pt-3.5 text-base outline-none placeholder:text-mute"
         />
-        <div className="flex items-center justify-between px-2 pb-2 pt-1">
-          <div className="flex min-w-0 items-center gap-1">
+        <div className="flex flex-wrap items-center justify-between gap-1 px-2 pb-2 pt-1">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5 sm:gap-1">
             <input
               ref={picker}
               type="file"
@@ -275,7 +284,7 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
               }}
             />
             <ModelPill onOpenModel={onOpenModel} />
-            <div className="hidden items-center rounded-lg border border-line bg-bg/60 p-0.5 sm:flex" role="group" aria-label="Speed vs depth">
+            <div className="flex items-center rounded-lg border border-line bg-bg/60 p-0.5" role="group" aria-label="Speed vs depth">
               <button
                 type="button"
                 aria-pressed={fastActive}
@@ -285,7 +294,7 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
                   fastActive ? "bg-accent/20 text-accent" : "text-mute hover:text-ink"
                 }`}
               >
-                <Zap size={11} /> Fast
+                <Zap size={11} /> <span className="hidden sm:inline">Fast</span>
               </button>
               <button
                 type="button"
@@ -296,14 +305,14 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
                   !fastActive ? "bg-accent/20 text-accent" : "text-mute hover:text-ink"
                 }`}
               >
-                <Brain size={11} /> Smart
+                <Brain size={11} /> <span className="hidden sm:inline">Smart</span>
               </button>
             </div>
           </div>
           {busy ? (
             <button
               onClick={() => job.abort.abort()}
-              className="grid h-8 w-8 place-items-center rounded-full bg-line text-ink transition hover:bg-hover"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-line text-ink transition hover:bg-hover"
               title="Stop"
             >
               <Square size={13} fill="currentColor" />
@@ -312,7 +321,7 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
             <button
               onClick={send}
               disabled={!input.trim() && !files.length}
-              className="grid h-8 w-8 place-items-center rounded-full bg-accent text-black transition enabled:hover:scale-105 disabled:opacity-30"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent text-black transition enabled:hover:scale-105 disabled:opacity-30"
               title="Send"
             >
               <ArrowUp size={17} />
@@ -405,7 +414,18 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
                     {m.ms !== undefined && <WorkedBadge ts={m.ts} ms={m.ms} />}
                   </div>
                   {m.error ? (
-                    <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">{m.content}</div>
+                    <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+                      <div>{m.content}</div>
+                      {!busy && chat && i === messages.length - 1 && (
+                        <button
+                          type="button"
+                          onClick={() => replyTo(chat.id, model)}
+                          className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-red-400/30 bg-bg/40 px-2.5 py-1 text-xs text-ink transition hover:border-accent hover:text-accent"
+                        >
+                          <RotateCcw size={12} /> Retry
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <Reply text={m.content} title={chat!.title} model={m.model} zip={zip} onPreview={setPreview} />
                   )}
@@ -485,6 +505,23 @@ export function Chat({ chatId, setChatId, onOpenModel, seed, onSeedUsed, onNavig
           }}
         >
           <div className="mx-auto w-full max-w-2xl pb-8">
+            <div className="mb-4 flex flex-wrap justify-center gap-2">
+              {QUICK_PROMPTS.map(({ icon: Icon, label, prompt }) => (
+                <button
+                  key={label}
+                  type="button"
+                  tabIndex={chatMode ? -1 : 0}
+                  onClick={() => {
+                    setInput(prompt);
+                    area.current?.focus();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-card/70 px-3 py-1.5 text-xs text-mute transition hover:border-accent/60 hover:bg-card hover:text-ink"
+                >
+                  <Icon size={13} className="shrink-0 text-accent" />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
             <button onClick={onPrivacy} tabIndex={chatMode ? -1 : 0} className="mx-auto mb-6 mt-1 flex items-center gap-1.5 text-xs text-mute transition hover:text-ink">
               <ShieldCheck size={14} className="shrink-0 text-accent" />
               <span>

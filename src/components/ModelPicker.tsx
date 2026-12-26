@@ -60,7 +60,7 @@ export function ModelPill({ onOpenModel, scope = "chat" }: { onOpenModel: (id: s
         className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm text-ink transition hover:bg-line"
       >
         <span className="h-2 w-2 rounded-full" style={{ background: PROVIDERS[current.provider].color }} />
-        <span className="max-w-[160px] truncate">{current.name}</span>
+        <span className="max-w-[115px] truncate sm:max-w-[165px]">{current.name}</span>
         {!keys[current.provider] && <span className="rounded bg-amber-500/15 px-1.5 text-[10px] whitespace-nowrap text-amber-400">key needed</span>}
         <ChevronDown size={14} className={`text-mute transition ${open ? "rotate-180" : ""}`} />
       </button>

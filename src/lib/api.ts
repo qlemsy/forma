@@ -216,8 +216,8 @@ export async function callModel(
 ): Promise<Result> {
   const simple = !project && !instructions && isSimplePrompt(msgs);
   const rawLen = msgs.reduce((n, m) => n + withText(m.content, m.files).length, 0);
-  const connectTimeoutMs = options?.connectTimeoutMs ?? (simple ? 12_000 : project || rawLen > 24_000 ? 35_000 : 20_000);
-  const idleTimeoutMs = options?.idleTimeoutMs ?? 30_000;
+  const connectTimeoutMs = options?.connectTimeoutMs ?? (simple ? 15_000 : project || rawLen > 24_000 ? 45_000 : 35_000);
+  const idleTimeoutMs = options?.idleTimeoutMs ?? 35_000;
 
   const system =
     instructions ??

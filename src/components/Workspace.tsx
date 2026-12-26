@@ -95,15 +95,15 @@ export function Workspace({ project, list, index, onIndex, job }: Props) {
             ))}
           </div>
           {list.length > 1 && (
-            <div className="flex max-w-[40%] gap-1 overflow-x-auto">
+            <div className="order-3 flex w-full gap-1 overflow-x-auto sm:order-none sm:w-auto sm:max-w-[40%]">
               {list.map((v, i) => (
-                <button key={i} title={v.prompt} onClick={() => onIndex(i)} className={`rounded-md px-1.5 py-0.5 text-[11px] ${i === index ? "bg-accent/15 text-accent" : "text-mute"}`}>
+                <button key={i} title={v.prompt} onClick={() => onIndex(i)} className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] ${i === index ? "bg-accent/15 text-accent" : "text-mute"}`}>
                   v{i + 1}
                 </button>
               ))}
             </div>
           )}
-          <div className="flex">
+          <div className="flex shrink-0">
             <button onClick={copy} disabled={!code} className={action}>
               {copied ? <Check size={13} /> : <Copy size={13} />} Copy
             </button>

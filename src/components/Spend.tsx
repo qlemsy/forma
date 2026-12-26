@@ -13,7 +13,7 @@ function Popover({ label, tone = "", children }: { label: ReactNode; tone?: stri
     return () => document.removeEventListener("mousedown", h);
   }, [open]);
   return (
-    <div ref={box}>
+    <div ref={box} className="sm:relative">
       <button
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
@@ -22,7 +22,7 @@ function Popover({ label, tone = "", children }: { label: ReactNode; tone?: stri
         {label}
       </button>
       {open && (
-        <div className="anim-pop absolute bottom-full left-1/2 z-30 mb-2 w-72 max-w-full -translate-x-1/2 rounded-xl border border-line bg-panel p-3 text-left text-ink shadow-2xl shadow-black/60">
+        <div className="anim-pop fixed inset-x-3 bottom-24 z-40 mx-auto w-auto max-w-xs rounded-xl border border-line bg-panel p-3 text-left text-ink shadow-2xl shadow-black/60 sm:absolute sm:inset-x-auto sm:bottom-full sm:left-1/2 sm:mb-2 sm:w-72 sm:-translate-x-1/2">
           {children(() => setOpen(false))}
         </div>
       )}
